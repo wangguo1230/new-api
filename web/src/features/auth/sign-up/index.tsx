@@ -17,11 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
+import { ArrowUpRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { useStatus } from '@/hooks/use-status'
 
-import { AuthLayout } from '../auth-layout'
+import '@/styles/songsong-landing.css'
+import '@/styles/songsong-signin.css'
+
 import { TermsFooter } from '../components/terms-footer'
 import { SignUpForm } from './components/sign-up-form'
 
@@ -30,32 +33,64 @@ export function SignUp() {
   const { status } = useStatus()
 
   return (
-    <AuthLayout>
-      <div className='w-full space-y-8'>
-        <div className='space-y-2'>
-          <h2 className='text-center text-2xl font-semibold tracking-tight sm:text-left'>
-            {t('Create an account')}
-          </h2>
-          <p className='text-muted-foreground text-left text-sm sm:text-base'>
-            {t('Already have an account?')}{' '}
-            <Link
-              to='/sign-in'
-              className='hover:text-primary font-medium underline underline-offset-4'
-            >
-              {t('Sign in')}
-            </Link>
-            .
+    <div className='songsong-landing songsong-signin'>
+      <header className='ss-signin-header'>
+        <Link to='/' className='ss-brand' aria-label='songsong 松松'>
+          <span>
+            songsong<sup>™</sup>
+          </span>
+          <small>松松</small>
+        </Link>
+        <Link to='/' className='ss-signin-home'>
+          {t('Home')}
+          <ArrowUpRight aria-hidden='true' />
+        </Link>
+      </header>
+
+      <main className='ss-signin-main'>
+        <section className='ss-signin-intro' aria-labelledby='signup-welcome'>
+          <p className='ss-signin-eyebrow'>
+            <span aria-hidden='true' />
+            {t('Secure & Reliable')}
           </p>
-        </div>
+          <h1 id='signup-welcome'>{t('Get Started')}</h1>
+          <p className='ss-signin-description'>
+            {t('Powerful API Management Platform')}
+          </p>
+        </section>
 
-        <SignUpForm />
+        <section
+          className='ss-signin-panel'
+          aria-label={t('Create an account')}
+        >
+          <div className='ss-signin-panel-heading'>
+            <div>
+              <h2>{t('Create an account')}</h2>
+              <p className='ss-signin-register'>
+                {t('Already have an account?')}{' '}
+                <Link to='/sign-in' className='underline underline-offset-4'>
+                  {t('Sign in')}
+                </Link>
+                .
+              </p>
+            </div>
+            <span aria-hidden='true'>02 / ACCOUNT</span>
+          </div>
 
-        <TermsFooter
-          variant='sign-up'
-          status={status}
-          className='text-center'
-        />
-      </div>
-    </AuthLayout>
+          <SignUpForm className='ss-signin-form' />
+
+          <TermsFooter
+            variant='sign-up'
+            status={status}
+            className='ss-signin-terms'
+          />
+        </section>
+      </main>
+
+      <footer className='ss-signin-footer'>
+        <span>songsong 松松</span>
+        <span>AI API Gateway</span>
+      </footer>
+    </div>
   )
 }

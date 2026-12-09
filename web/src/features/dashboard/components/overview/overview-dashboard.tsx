@@ -188,7 +188,7 @@ function SetupGuideBackdrop(props: { compact?: boolean }) {
     <>
       <div
         className={cn(
-          'pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_48%_120%_at_78%_0%,color-mix(in_oklch,var(--overview-accent-1)_14%,transparent)_0%,transparent_62%),linear-gradient(112deg,color-mix(in_oklch,var(--card)_94%,var(--overview-accent-2)_6%)_0%,color-mix(in_oklch,var(--card)_94%,var(--overview-accent-3)_6%)_48%,color-mix(in_oklch,var(--background)_90%,var(--overview-accent-1)_10%)_100%)] dark:opacity-60',
+          'pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_48%_120%_at_78%_0%,color-mix(in_oklch,var(--primary)_12%,transparent)_0%,transparent_62%),linear-gradient(112deg,color-mix(in_oklch,var(--card)_96%,var(--primary)_4%)_0%,color-mix(in_oklch,var(--card)_96%,var(--primary)_4%)_48%,color-mix(in_oklch,var(--background)_92%,var(--primary)_8%)_100%)] dark:opacity-60',
           props.compact
             ? '[mask-image:linear-gradient(90deg,black_0%,black_48%,transparent_74%)] opacity-55'
             : 'opacity-85'
@@ -230,17 +230,17 @@ function StartStepItem(props: {
   const StatusIcon = props.step.completed ? Check : Circle
 
   return (
-    <li className='relative flex gap-3 pb-2.5 last:pb-0'>
+    <li className='relative flex gap-3 pb-3 last:pb-0'>
       {!props.isLast && (
         <span
-          className='bg-border absolute top-9 bottom-0 left-4 w-px'
+          className='bg-border/60 absolute top-9 bottom-0 left-4 w-px'
           aria-hidden='true'
         />
       )}
       <span
         className={cn(
-          'bg-background relative z-10 flex size-8 shrink-0 items-center justify-center rounded-lg border shadow-xs',
-          props.step.completed && 'border-success/30 bg-success/10'
+          'bg-background border-border/60 relative z-10 flex size-8 shrink-0 items-center justify-center rounded-lg border shadow-xs',
+          props.step.completed && 'border-success/40 bg-success/10'
         )}
       >
         <StatusIcon
@@ -251,26 +251,26 @@ function StartStepItem(props: {
 
       <Link
         to={props.step.to}
-        className='bg-background/70 hover:bg-muted/50 focus-visible:ring-ring flex min-w-0 flex-1 items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left shadow-xs transition-colors outline-none focus-visible:ring-2'
+        className='group bg-background/70 hover:bg-background hover:border-border focus-visible:ring-ring border-border/60 flex min-w-0 flex-1 items-center justify-between gap-3 rounded-xl border px-3 py-3 text-left shadow-xs transition-all outline-none hover:-translate-y-px hover:shadow-sm focus-visible:ring-2'
       >
-        <span className='flex min-w-0 items-start gap-2.5'>
-          <span className='bg-muted mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg'>
+        <span className='flex min-w-0 items-start gap-3'>
+          <span className='bg-muted group-hover:bg-primary/10 group-hover:text-primary mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg transition-colors'>
             <Icon className='size-3.5' aria-hidden='true' />
           </span>
           <span className='flex min-w-0 flex-col gap-0.5'>
-            <span className='flex items-center gap-2 text-sm font-medium'>
-              <span className='text-muted-foreground font-mono text-xs tabular-nums'>
+            <span className='flex items-center gap-2 text-sm font-medium tracking-tight'>
+              <span className='text-muted-foreground/70 font-mono text-xs tabular-nums'>
                 {props.index + 1}.
               </span>
               <span className='truncate'>{props.step.title}</span>
             </span>
-            <span className='text-muted-foreground line-clamp-1 text-xs'>
+            <span className='text-muted-foreground/80 line-clamp-1 text-xs'>
               {props.step.description}
             </span>
           </span>
         </span>
         <ArrowRight
-          className='text-muted-foreground size-4 shrink-0'
+          className='text-muted-foreground/60 group-hover:text-foreground size-4 shrink-0 transition-all group-hover:translate-x-0.5'
           aria-hidden='true'
         />
       </Link>
@@ -327,7 +327,7 @@ function RequestPreview(props: {
       initial={shouldReduceMotion ? false : { opacity: 0, y: 10, scale: 0.98 }}
       animate={shouldReduceMotion ? undefined : { opacity: 1, y: 0, scale: 1 }}
       transition={MOTION_TRANSITION.slow}
-      className='bg-background/75 relative overflow-hidden rounded-2xl border p-3 shadow-sm backdrop-blur'
+      className='bg-background/80 border-border/60 relative overflow-hidden rounded-2xl border p-3 shadow-sm backdrop-blur'
     >
       {!shouldReduceMotion && (
         <motion.div
@@ -338,16 +338,16 @@ function RequestPreview(props: {
         />
       )}
 
-      <div className='flex items-center justify-between gap-3 border-b pb-3'>
+      <div className='border-border/60 flex items-center justify-between gap-3 border-b pb-3'>
         <div className='flex min-w-0 items-center gap-2'>
           <IconBadge tone='info'>
             <TerminalSquare />
           </IconBadge>
           <div className='min-w-0'>
-            <div className='truncate text-sm font-medium'>
+            <div className='truncate text-sm font-semibold tracking-tight'>
               {t('First API request')}
             </div>
-            <div className='text-muted-foreground truncate text-xs'>
+            <div className='text-muted-foreground/80 truncate text-xs'>
               {props.example.ready
                 ? props.example.keyName
                 : t('Create an API key to unlock the real request')}
@@ -373,11 +373,11 @@ function RequestPreview(props: {
         )}
       </div>
 
-      <div className='bg-foreground/[0.035] my-3 rounded-xl p-3 font-mono text-xs'>
+      <div className='bg-foreground/[0.04] border-border/40 my-3 rounded-xl border p-3 font-mono text-xs'>
         <div className='mb-2 flex items-center gap-1.5'>
-          <span className='bg-destructive size-2 rounded-full' />
-          <span className='bg-warning size-2 rounded-full' />
-          <span className='bg-success size-2 rounded-full' />
+          <span className='bg-destructive/80 size-2 rounded-full' />
+          <span className='bg-warning/80 size-2 rounded-full' />
+          <span className='bg-success/80 size-2 rounded-full' />
         </div>
         <div className='flex flex-col gap-1 overflow-hidden'>
           {previewLines.map((line) => (
@@ -399,7 +399,7 @@ function RequestPreview(props: {
           return (
             <div
               key={signal.label}
-              className='bg-muted/40 flex items-center justify-between gap-3 rounded-xl px-3 py-2'
+              className='bg-muted/40 border-border/40 flex items-center justify-between gap-3 rounded-xl border px-3 py-2'
             >
               <span className='flex min-w-0 items-center gap-2'>
                 <IconBadge tone={signal.tone} size='xs'>
@@ -409,7 +409,7 @@ function RequestPreview(props: {
                   {signal.label}
                 </span>
               </span>
-              <span className='text-muted-foreground shrink-0 text-xs'>
+              <span className='text-muted-foreground shrink-0 font-mono text-xs tabular-nums'>
                 {signal.value}
               </span>
             </div>
@@ -426,17 +426,17 @@ function QuickActionItem(props: { action: QuickAction }) {
   return (
     <Button
       variant='outline'
-      className='h-auto justify-start rounded-xl px-3 py-3 text-left'
+      className='group border-border/60 hover:border-border hover:bg-muted/40 h-auto justify-start rounded-xl px-3 py-3 text-left shadow-xs transition-all hover:-translate-y-px hover:shadow-sm'
       render={<Link to={props.action.to} />}
     >
-      <span className='bg-muted flex size-9 shrink-0 items-center justify-center rounded-lg'>
+      <span className='bg-muted group-hover:bg-primary/10 group-hover:text-primary flex size-9 shrink-0 items-center justify-center rounded-lg transition-colors'>
         <Icon className='size-4' aria-hidden='true' />
       </span>
       <span className='flex min-w-0 flex-1 flex-col gap-0.5'>
-        <span className='truncate text-sm font-medium'>
+        <span className='truncate text-sm font-medium tracking-tight'>
           {props.action.title}
         </span>
-        <span className='text-muted-foreground line-clamp-2 text-xs leading-relaxed'>
+        <span className='text-muted-foreground/80 line-clamp-2 text-xs leading-relaxed'>
           {props.action.description}
         </span>
       </span>
@@ -646,28 +646,28 @@ export function OverviewDashboard() {
         )}
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
-        <div className='flex flex-col gap-4'>
+        <div className='flex flex-col gap-6'>
           <div id={setupGuideId} hidden={!setupGuideExpanded}>
             {setupGuideExpanded && (
-              <CardStaggerContainer className='grid items-stretch gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]'>
-                <CardStaggerItem className='bg-card h-full overflow-hidden rounded-2xl border shadow-xs'>
-                  <div className='relative h-full overflow-hidden p-4 sm:p-5'>
+              <CardStaggerContainer className='grid items-stretch gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]'>
+                <CardStaggerItem className='border-border/60 bg-card h-full overflow-hidden rounded-2xl border shadow-[0_1px_2px_0_color-mix(in_oklch,var(--foreground)_4%,transparent),0_4px_12px_-4px_color-mix(in_oklch,var(--foreground)_6%,transparent)]'>
+                  <div className='relative h-full overflow-hidden p-4 sm:p-6'>
                     <SetupGuideBackdrop />
-                    <div className='relative grid gap-5 lg:grid-cols-[minmax(0,1fr)_21rem]'>
-                      <div className='flex min-w-0 flex-col gap-5'>
+                    <div className='relative grid gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]'>
+                      <div className='flex min-w-0 flex-col gap-6'>
                         <div className='flex flex-wrap items-start justify-between gap-3'>
-                          <div className='flex max-w-2xl flex-col gap-1'>
-                            <div className='text-muted-foreground flex items-center gap-2 text-xs font-medium tracking-wider uppercase'>
+                          <div className='flex max-w-2xl flex-col gap-2'>
+                            <div className='text-muted-foreground bg-background/60 border-border/60 inline-flex w-fit items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium tracking-wider uppercase backdrop-blur'>
                               <ListChecks
-                                className='size-3.5'
+                                className='size-3'
                                 aria-hidden='true'
                               />
                               {t('Get started')}
                             </div>
-                            <h3 className='text-xl font-semibold tracking-tight sm:text-2xl'>
+                            <h3 className='text-2xl font-semibold -tracking-[0.02em] sm:text-[28px] sm:leading-[1.2]'>
                               {t('Build on your API gateway in minutes')}
                             </h3>
-                            <p className='text-muted-foreground max-w-xl text-sm leading-relaxed'>
+                            <p className='text-muted-foreground/90 max-w-xl text-sm leading-relaxed'>
                               {t(
                                 'A focused home for keys, balance, routing, and service health.'
                               )}
@@ -691,7 +691,7 @@ export function OverviewDashboard() {
                           </div>
                         </div>
 
-                        <ol className='bg-background/45 rounded-2xl border p-2 backdrop-blur'>
+                        <ol className='bg-background/50 border-border/50 rounded-2xl border p-2 backdrop-blur'>
                           {startSteps.map((step, index) => (
                             <StartStepItem
                               key={step.title}
@@ -711,10 +711,10 @@ export function OverviewDashboard() {
                   </div>
                 </CardStaggerItem>
 
-                <CardStaggerItem className='bg-card h-full rounded-2xl border p-4 shadow-xs sm:p-5'>
+                <CardStaggerItem className='border-border/60 bg-card h-full rounded-2xl border p-4 shadow-[0_1px_2px_0_color-mix(in_oklch,var(--foreground)_4%,transparent),0_4px_12px_-4px_color-mix(in_oklch,var(--foreground)_6%,transparent)] sm:p-6'>
                   <div className='flex h-full flex-col gap-4'>
-                    <div className='flex flex-col gap-1'>
-                      <div className='text-muted-foreground text-xs font-medium tracking-wider uppercase'>
+                    <div className='flex flex-col gap-2'>
+                      <div className='text-muted-foreground text-[11px] font-medium tracking-wider uppercase'>
                         {t('Recommended actions')}
                       </div>
                       <h3 className='text-lg font-semibold tracking-tight'>
@@ -733,7 +733,7 @@ export function OverviewDashboard() {
           </div>
           {!setupGuideExpanded && !setupComplete && (
             <CardStaggerContainer>
-              <CardStaggerItem className='bg-card overflow-hidden rounded-2xl border shadow-xs'>
+              <CardStaggerItem className='border-border/60 bg-card overflow-hidden rounded-2xl border shadow-[0_1px_2px_0_color-mix(in_oklch,var(--foreground)_4%,transparent),0_4px_12px_-4px_color-mix(in_oklch,var(--foreground)_6%,transparent)]'>
                 <div className='relative overflow-hidden px-4 py-3 sm:px-5'>
                   <SetupGuideBackdrop compact />
                   <div className='relative flex flex-wrap items-center justify-between gap-3'>
@@ -792,7 +792,7 @@ export function OverviewDashboard() {
           {showContentPanels && (
             <CardStaggerContainer
               className={cn(
-                'grid grid-cols-1 gap-4',
+                'grid grid-cols-1 gap-6',
                 showLeftContentPanels &&
                   showUptimePanel &&
                   'xl:grid-cols-[minmax(0,1fr)_22rem]'
@@ -801,7 +801,7 @@ export function OverviewDashboard() {
               {showLeftContentPanels && (
                 <div
                   className={cn(
-                    'grid min-w-0 grid-cols-1 gap-4',
+                    'grid min-w-0 grid-cols-1 gap-6',
                     (showApiInfoPanel ||
                       showAnnouncementsPanel ||
                       showFAQPanel) &&
