@@ -1,0 +1,121 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+/* RainAI Fluid Intelligence — Frosted Glass, Specular Refraction & Brand Accents */
+.rain-glass-card {
+  background: rgba(255, 255, 255, 0.74);
+  backdrop-filter: blur(22px) saturate(155%);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
+  border: 1px solid rgba(14, 21, 43, 0.08);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.94),
+    0 20px 48px -18px rgba(14, 21, 43, 0.08),
+    0 4px 14px -4px rgba(40, 100, 232, 0.05);
+  transition:
+    border-color 0.22s ease,
+    box-shadow 0.22s ease,
+    transform 0.22s ease,
+    background-color 0.25s ease;
+}
+
+.dark .rain-glass-card {
+  background: rgba(14, 21, 43, 0.68);
+  border-color: rgba(224, 231, 240, 0.11);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.08),
+    0 24px 56px -16px rgba(0, 0, 0, 0.62),
+    0 0 1px 0 rgba(48, 211, 190, 0.16);
+}
+
+.rain-glass-hover:hover {
+  border-color: rgba(40, 100, 232, 0.34);
+  transform: translateY(-2px);
+}
+
+.dark .rain-glass-hover:hover {
+  border-color: rgba(48, 211, 190, 0.42);
+}
+
+.rain-glass-pill {
+  background: rgba(224, 231, 240, 0.45);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(14, 21, 43, 0.08);
+}
+
+.dark .rain-glass-pill {
+  background: rgba(24, 36, 68, 0.54);
+  border-color: rgba(224, 231, 240, 0.12);
+}
+
+.rain-gateway-pill {
+  background: rgba(48, 211, 190, 0.1);
+  border: 1px solid rgba(48, 211, 190, 0.42);
+  letter-spacing: 0.08em;
+}
+
+.dark .rain-gateway-pill {
+  background: rgba(48, 211, 190, 0.13);
+  border-color: rgba(48, 211, 190, 0.45);
+}
+
+.rain-brand-bar {
+  width: 4.25rem;
+  height: 0.3125rem;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #4e47e5 0%, #2864e8 50%, #30d3be 100%);
+}
+
+.dark .rain-brand-bar {
+  box-shadow: 0 0 18px rgba(48, 211, 190, 0.42);
+}
+
+.rain-gradient-text {
+  background: linear-gradient(120deg, #4e47e5 0%, #2864e8 48%, #15b8a8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.dark .rain-gradient-text {
+  background: linear-gradient(120deg, #827dff 0%, #5294ff 45%, #30d3be 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.rain-btn-fluid {
+  background: linear-gradient(135deg, #4e47e5 0%, #2864e8 52%, #24bfb0 100%);
+  color: #ffffff !important;
+  border-color: transparent !important;
+  box-shadow:
+    0 10px 24px -8px rgba(40, 100, 232, 0.52),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.25);
+  transition:
+    filter 0.2s ease,
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.rain-btn-fluid:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow:
+    0 14px 28px -8px rgba(40, 100, 232, 0.64),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.32);
+}

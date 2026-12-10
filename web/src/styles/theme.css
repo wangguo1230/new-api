@@ -103,51 +103,51 @@ For commercial licensing, please contact support@quantumnous.com
    * saved preference. Explicit Sans selects Public Sans in theme-presets.css. */
   --font-ui-sans: sans-serif;
   --font-body: var(--font-ui-sans);
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.692 0.141 243.716);
+  --background: oklch(0.984 0.006 248);
+  --foreground: oklch(0.196 0.042 265);
+  --card: oklch(0.997 0.002 248);
+  --card-foreground: oklch(0.196 0.042 265);
+  --popover: oklch(0.998 0.002 248);
+  --popover-foreground: oklch(0.196 0.042 265);
+  --primary: oklch(0.556 0.204 262.8);
   --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.95 0 0);
-  --secondary-foreground: oklch(0.42 0.16 250);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.49 0 0);
-  --accent: color-mix(in oklch, var(--primary) 12%, var(--background));
-  --accent-foreground: oklch(0.145 0 0);
+  --secondary: oklch(0.952 0.012 250);
+  --secondary-foreground: oklch(0.28 0.055 264);
+  --muted: oklch(0.958 0.009 250);
+  --muted-foreground: oklch(0.475 0.028 256);
+  --accent: color-mix(in oklch, var(--primary) 11%, var(--background));
+  --accent-foreground: oklch(0.196 0.042 265);
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.985 0 0);
-  --success: oklch(0.596 0.145 163.225);
+  --success: oklch(0.62 0.145 168);
   --success-foreground: oklch(0.985 0 0);
   --warning: oklch(0.681 0.162 75.834);
   --warning-foreground: oklch(0.145 0 0);
-  --info: oklch(0.588 0.158 241.966);
+  --info: oklch(0.556 0.204 262.8);
   --info-foreground: oklch(0.985 0 0);
   --neutral: oklch(0.708 0 0);
-  --neutral-foreground: oklch(0.145 0 0);
-  --border: oklch(0.93 0 0);
-  --input: oklch(0.93 0 0);
-  --ring: oklch(0.708 0.16 249.003);
-  --chart-1: oklch(0.72 0.18 250);
-  --chart-2: oklch(0.65 0.15 200);
-  --chart-3: oklch(0.7 0.12 280);
-  --chart-4: oklch(0.68 0.19 325);
-  --chart-5: oklch(0.68 0.16 155);
-  --overview-accent-1: oklch(0.72 0.18 250);
-  --overview-accent-2: oklch(0.65 0.15 200);
-  --overview-accent-3: oklch(0.7 0.12 280);
-  --sidebar: color-mix(in oklch, var(--foreground) 0.5%, var(--background));
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.64 0.197 253.892);
+  --neutral-foreground: oklch(0.196 0.042 265);
+  --border: oklch(0.918 0.014 250);
+  --input: oklch(0.918 0.014 250);
+  --ring: oklch(0.556 0.204 262.8);
+  --chart-1: oklch(0.556 0.204 262.8);
+  --chart-2: oklch(0.785 0.136 180.5);
+  --chart-3: oklch(0.518 0.232 274.5);
+  --chart-4: oklch(0.68 0.155 225);
+  --chart-5: oklch(0.65 0.16 162);
+  --overview-accent-1: oklch(0.556 0.204 262.8);
+  --overview-accent-2: oklch(0.785 0.136 180.5);
+  --overview-accent-3: oklch(0.518 0.232 274.5);
+  --sidebar: oklch(0.978 0.008 248);
+  --sidebar-foreground: oklch(0.196 0.042 265);
+  --sidebar-primary: oklch(0.556 0.204 262.8);
   --sidebar-primary-foreground: oklch(1 0 0);
-  --sidebar-accent: color-mix(in oklch, var(--primary) 12%, var(--background));
-  --sidebar-accent-foreground: oklch(0.579 0.196 255.909);
-  --sidebar-border: oklch(0.93 0 0);
-  --sidebar-ring: oklch(0.58 0.2 250);
-  --skeleton-base: oklch(0.97 0 0);
-  --skeleton-highlight: oklch(0.985 0 0);
+  --sidebar-accent: color-mix(in oklch, var(--primary) 10%, var(--background));
+  --sidebar-accent-foreground: oklch(0.46 0.185 262.8);
+  --sidebar-border: oklch(0.918 0.014 250);
+  --sidebar-ring: oklch(0.556 0.204 262.8);
+  --skeleton-base: oklch(0.955 0.009 250);
+  --skeleton-highlight: oklch(0.985 0.004 248);
   --table-row: var(--background);
   --table-header: color-mix(
     in oklch,
@@ -182,49 +182,60 @@ For commercial licensing, please contact support@quantumnous.com
   /* Native controls follow the theme; Dark Reader also reads this to detect
      the built-in dark theme. */
   color-scheme: dark;
-  /* OpenAI-like dark mode with a crisp charcoal canvas. */
-  --background: oklch(0.235 0 0);
-  --foreground: oklch(0.965 0 0);
-  --card: oklch(0.285 0 0);
-  --card-foreground: oklch(0.965 0 0);
-  --popover: oklch(0.305 0 0);
-  --popover-foreground: oklch(0.965 0 0);
-  --primary: oklch(0.54 0.142 248.516);
+  /* RainAI Deep Space Navy (#070D1E / #0E152B) with Electric Blue & Aqua Mint */
+  --background: oklch(0.156 0.034 264.5);
+  --foreground: oklch(0.978 0.006 250);
+  --card: oklch(0.198 0.039 265);
+  --card-foreground: oklch(0.978 0.006 250);
+  --popover: oklch(0.218 0.04 265);
+  --popover-foreground: oklch(0.978 0.006 250);
+  --primary: oklch(0.605 0.192 260);
   --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.335 0 0);
-  --secondary-foreground: oklch(0.9 0.05 250);
-  --muted: oklch(0.305 0 0);
-  --muted-foreground: oklch(0.78 0 0);
-  --accent: color-mix(in oklch, var(--primary) 20%, var(--background));
+  --secondary: oklch(0.252 0.04 264);
+  --secondary-foreground: oklch(0.93 0.02 248);
+  --muted: oklch(0.242 0.036 264);
+  --muted-foreground: oklch(0.735 0.028 252);
+  --accent: color-mix(
+    in oklch,
+    oklch(0.785 0.136 180.5) 16%,
+    var(--background)
+  );
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
   --destructive-foreground: oklch(0.985 0 0);
-  --success: oklch(0.696 0.17 162.48);
-  --success-foreground: oklch(0.145 0 0);
+  --success: oklch(0.755 0.145 176);
+  --success-foreground: oklch(0.156 0.034 264.5);
   --warning: oklch(0.769 0.188 70.08);
   --warning-foreground: oklch(0.145 0 0);
-  --info: oklch(0.613 0.14 239.919);
+  --info: oklch(0.64 0.185 258);
   --info-foreground: oklch(0.145 0 0);
   --neutral: oklch(0.76 0 0);
   --neutral-foreground: oklch(0.155 0 0);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 17%);
-  --ring: oklch(0.554 0.148 250.726);
-  --chart-1: oklch(0.76 0.14 250);
-  --chart-2: oklch(0.76 0.13 200);
-  --chart-3: oklch(0.76 0.13 285);
-  --chart-4: oklch(0.75 0.16 325);
-  --chart-5: oklch(0.76 0.14 155);
-  --sidebar: oklch(0.225 0 0);
-  --sidebar-foreground: oklch(0.95 0 0);
-  --sidebar-primary: oklch(0.588 0.123 246.488);
-  --sidebar-primary-foreground: oklch(1 0 0);
-  --sidebar-accent: color-mix(in oklch, var(--primary) 20%, var(--background));
-  --sidebar-accent-foreground: oklch(0.9 0.05 250);
-  --sidebar-border: oklch(1 0 0 / 11%);
-  --sidebar-ring: oklch(0.7 0.17 250);
-  --skeleton-base: oklch(0.335 0 0);
-  --skeleton-highlight: oklch(0.44 0 0);
+  --border: oklch(0.92 0.015 250 / 11%);
+  --input: oklch(0.92 0.015 250 / 16%);
+  --ring: oklch(0.785 0.136 180.5);
+  --chart-1: oklch(0.64 0.185 258);
+  --chart-2: oklch(0.785 0.136 180.5);
+  --chart-3: oklch(0.62 0.205 276);
+  --chart-4: oklch(0.74 0.14 220);
+  --chart-5: oklch(0.75 0.15 162);
+  --overview-accent-1: oklch(0.64 0.185 258);
+  --overview-accent-2: oklch(0.785 0.136 180.5);
+  --overview-accent-3: oklch(0.62 0.205 276);
+  --sidebar: oklch(0.142 0.032 264.5);
+  --sidebar-foreground: oklch(0.96 0.008 250);
+  --sidebar-primary: oklch(0.785 0.136 180.5);
+  --sidebar-primary-foreground: oklch(0.156 0.034 264.5);
+  --sidebar-accent: color-mix(
+    in oklch,
+    oklch(0.785 0.136 180.5) 14%,
+    var(--background)
+  );
+  --sidebar-accent-foreground: oklch(0.85 0.115 182);
+  --sidebar-border: oklch(0.92 0.015 250 / 10%);
+  --sidebar-ring: oklch(0.785 0.136 180.5);
+  --skeleton-base: oklch(0.242 0.036 264);
+  --skeleton-highlight: oklch(0.31 0.04 264);
   --table-row: var(--background);
   --table-header: color-mix(in oklch, var(--foreground) 6%, var(--background));
   --table-header-hover: color-mix(

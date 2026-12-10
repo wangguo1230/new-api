@@ -183,7 +183,7 @@ export function Features(_props: FeaturesProps) {
     <section className='relative z-10 px-6 py-24 md:py-32'>
       <div className='mx-auto max-w-6xl'>
         <AnimateInView className='mb-16 max-w-lg'>
-          <p className='text-muted-foreground mb-3 text-xs font-medium tracking-widest uppercase'>
+          <p className='mb-3 font-mono text-xs font-semibold tracking-widest text-[#2864e8] uppercase dark:text-[#30d3be]'>
             {t('Core Features')}
           </p>
           <h2 className='text-2xl leading-tight font-bold tracking-tight md:text-3xl'>
@@ -191,22 +191,23 @@ export function Features(_props: FeaturesProps) {
             <br />
             {t('designed for scale')}
           </h2>
+          <div aria-hidden='true' className='rain-brand-bar mt-4' />
         </AnimateInView>
 
-        {/* Bento grid */}
-        <div className='border-border/40 bg-border/40 grid gap-px overflow-hidden rounded-xl border md:grid-cols-3'>
+        {/* Frosted glass Bento grid */}
+        <div className='grid gap-5 md:grid-cols-3'>
           {features.map((f, i) => (
             <AnimateInView
               key={f.id}
               delay={i * 100}
               animation='scale-in'
-              className={`bg-background group hover:bg-muted/20 p-7 transition-colors duration-300 md:p-8 ${f.span}`}
+              className={`rain-glass-card rain-glass-hover group rounded-3xl p-7 md:p-8 ${f.span}`}
             >
               <div className='mb-3 flex items-center gap-3'>
-                <span className='border-border/40 bg-muted text-muted-foreground flex size-7 items-center justify-center rounded-md border text-[10px] font-semibold tabular-nums'>
+                <span className='rain-glass-pill text-foreground/80 flex size-7 items-center justify-center rounded-lg font-mono text-xs font-semibold tabular-nums'>
                   {f.num}
                 </span>
-                <h3 className='text-sm font-semibold'>{f.title}</h3>
+                <h3 className='text-base font-bold'>{f.title}</h3>
               </div>
               <p className='text-muted-foreground text-sm leading-relaxed'>
                 {f.desc}

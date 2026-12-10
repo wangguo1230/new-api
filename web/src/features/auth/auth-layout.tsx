@@ -19,6 +19,10 @@ For commercial licensing, please contact support@quantumnous.com
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 
+import { LanguageSwitcher } from '@/components/language-switcher'
+import { RainBrandLogo } from '@/components/rain-brand-logo'
+import { RainFluidBackdrop } from '@/components/rain-fluid-backdrop'
+import { ThemeSwitch } from '@/components/theme-switch'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useSystemConfig } from '@/hooks/use-system-config'
 
@@ -26,38 +30,106 @@ type AuthLayoutProps = {
   children: React.ReactNode
 }
 
-export function AuthLayout({ children }: AuthLayoutProps) {
+export function AuthLayout(props: AuthLayoutProps) {
   const { t } = useTranslation()
   const { systemName, logo, loading } = useSystemConfig()
+  const displayName = systemName || 'RainAI'
 
   return (
-    <div className='relative grid h-svh max-w-none'>
-      <Link
-        to='/'
-        className='absolute top-4 left-4 z-10 flex items-center gap-2 transition-opacity hover:opacity-80 sm:top-8 sm:left-8'
-      >
-        <div className='relative h-8 w-8'>
+    <div className='relative flex min-h-svh w-full flex-col justify-between overflow-x-clip'>
+      <RainFluidBackdrop variant='hero' />
+
+      {/* Top Bar: Mobile flat 2D brand mark + Language & Theme controls */}
+      <header className='relative z-20 mx-auto flex w-full max-w-6xl items-center justify-between px-5 pt-5 sm:px-8 sm:pt-7'>
+        <Link
+          to='/'
+          aria-label={displayName}
+          className='inline-flex items-center transition-opacity hover:opacity-85 lg:invisible'
+        >
           {loading ? (
-            <Skeleton className='absolute inset-0 rounded-full' />
+            <Skeleton className='h-8 w-28 rounded-lg' />
           ) : (
-            <img
-              src={logo}
-              alt={t('Logo')}
-              className='h-8 w-8 rounded-full object-cover'
+            <RainBrandLogo
+              variant='horizontal'
+              logoSrc={logo}
+              siteName={displayName}
+              imgClassName='h-8'
             />
           )}
+        </Link>
+
+        <div className='rain-glass-pill ml-auto flex items-center gap-1 rounded-full px-2 py-1'>
+          <LanguageSwitcher />
+          <ThemeSwitch />
         </div>
-        {loading ? (
-          <Skeleton className='h-6 w-24' />
-        ) : (
-          <h1 className='text-xl font-medium'>{systemName}</h1>
-        )}
-      </Link>
-      <div className='container flex items-center pt-16 sm:pt-0'>
-        <div className='mx-auto flex w-full flex-col justify-center space-y-2 px-4 py-8 sm:w-[480px] sm:p-8'>
-          {children}
+      </header>
+
+      {/* Main Split Brand KV + Frosted Glass Auth Card */}
+      <main className='relative z-10 mx-auto flex w-full max-w-5xl flex-1 items-center justify-center px-4 py-8 sm:px-6'>
+        <div className='rain-glass-card grid w-full overflow-hidden rounded-3xl lg:grid-cols-12'>
+          {/* Left Brand KV Showcase (Desktop) */}
+          <div className='border-border/50 relative hidden flex-col justify-between border-r p-10 lg:col-span-6 lg:flex xl:p-12'>
+            <div className='space-y-7'>
+              <Link
+                to='/'
+                aria-label={displayName}
+                className='inline-block transition-opacity hover:opacity-90'
+              >
+                {loading ? (
+                  <Skeleton className='h-20 w-24 rounded-xl' />
+                ) : (
+                  <RainBrandLogo
+                    variant='stacked'
+                    logoSrc={logo}
+                    siteName={displayName}
+                    imgClassName='h-24 w-auto'
+                  />
+                )}
+              </Link>
+
+              <div className='space-y-4 pt-1'>
+                <div className='rain-gateway-pill inline-flex items-center gap-2 rounded-full px-3.5 py-1 font-mono text-xs font-medium'>
+                  <span className='size-1.5 rounded-full bg-[#30d3be]' />
+                  <span>AI API GATEWAY</span>
+                </div>
+
+                <h1 className='text-2xl leading-snug font-extrabold tracking-tight xl:text-3xl'>
+                  {t('Unified API Gateway for')}
+                  <br />
+                  <span className='rain-gradient-text'>
+                    {t('Vast Range of AI Models')}
+                  </span>
+                </h1>
+
+                <div aria-hidden='true' className='rain-brand-bar' />
+
+                <p className='text-muted-foreground max-w-sm text-sm leading-relaxed'>
+                  {t(
+                    'Access a vast selection of models via a standard, unified API protocol. Power AI applications, manage digital assets, and connect the Future.'
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className='text-muted-foreground flex flex-wrap items-center gap-3 pt-8 font-mono text-xs tracking-wider'>
+              <span>OPENAI</span>
+              <span>·</span>
+              <span>CLAUDE</span>
+              <span>·</span>
+              <span>GEMINI</span>
+              <span>·</span>
+              <span>STREAM SSE</span>
+            </div>
+          </div>
+
+          {/* Right Form Container */}
+          <div className='flex flex-col justify-center p-6 sm:p-10 lg:col-span-6 xl:p-12'>
+            <div className='mx-auto w-full max-w-[420px]'>{props.children}</div>
+          </div>
         </div>
-      </div>
+      </main>
+
+      <div aria-hidden='true' className='h-4' />
     </div>
   )
 }

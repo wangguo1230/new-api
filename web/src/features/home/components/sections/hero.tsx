@@ -18,11 +18,15 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { CherryStudio } from '@lobehub/icons'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, BookOpen } from 'lucide-react'
+import { ArrowRight, BookOpen, Terminal } from 'lucide-react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { CopyButton } from '@/components/copy-button'
+import { RainFluidBackdrop } from '@/components/rain-fluid-backdrop'
 import { Button } from '@/components/ui/button'
 import { useStatus } from '@/hooks/use-status'
+import { cn } from '@/lib/utils'
 
 import { HeroTerminalDemo } from '../hero-terminal-demo'
 
@@ -31,25 +35,59 @@ interface HeroProps {
   isAuthenticated?: boolean
 }
 
-// Stylized three-dots indicator representing "More"
-const MoreIcon = () => (
-  <svg
-    className='text-muted-foreground/60 group-hover:text-foreground size-6 shrink-0 transition-colors'
-    viewBox='0 0 24 24'
-    fill='none'
-    xmlns='http://www.w3.org/2000/svg'
-  >
-    <circle cx='6' cy='12' r='2' fill='currentColor' />
-    <circle cx='12' cy='12' r='2' fill='currentColor' />
-    <circle cx='18' cy='12' r='2' fill='currentColor' />
-  </svg>
-)
+function CcSwitchIcon() {
+  return (
+    <span
+      aria-hidden='true'
+      className='flex size-5 shrink-0 items-center justify-center rounded-md bg-[#2864e8]/12 text-[#2864e8] dark:bg-[#30d3be]/15 dark:text-[#30d3be]'
+    >
+      <svg
+        className='size-3.5'
+        viewBox='0 0 24 24'
+        fill='none'
+        stroke='currentColor'
+        strokeWidth='2.2'
+        strokeLinecap='round'
+        strokeLinejoin='round'
+      >
+        <path d='M7 9h13l-3.5-3.5' />
+        <path d='M17 15H4l3.5 3.5' />
+      </svg>
+    </span>
+  )
+}
+
+function ClaudeCodeIcon() {
+  return (
+    <span
+      aria-hidden='true'
+      className='flex size-5 shrink-0 items-center justify-center rounded-md bg-[#4e47e5]/12 font-mono text-xs font-bold text-[#4e47e5] dark:bg-[#4e47e5]/22 dark:text-[#a5a1ff]'
+    >
+      C
+    </span>
+  )
+}
+
+function resolveGatewayBaseUrl(serverAddress?: string): string {
+  const configured = (serverAddress || '').trim().replace(/\/+$/, '')
+  if (configured) {
+    return configured.endsWith('/v1') ? configured : `${configured}/v1`
+  }
+  if (typeof window !== 'undefined' && window.location.origin) {
+    return `${window.location.origin}/v1`
+  }
+  return 'https://smartrainai.xyz/v1'
+}
 
 export function Hero(props: HeroProps) {
   const { t } = useTranslation()
   const { status } = useStatus()
   const docsUrl =
     (status?.docs_link as string | undefined) || 'https://docs.newapi.pro'
+  const gatewayBaseUrl = useMemo(
+    () => resolveGatewayBaseUrl(status?.server_address as string | undefined),
+    [status?.server_address]
+  )
 
   const renderDocsButton = () => {
     const isExternal = docsUrl.startsWith('http')
@@ -57,12 +95,12 @@ export function Hero(props: HeroProps) {
       return (
         <Button
           variant='outline'
-          className='group border-border/50 hover:border-border hover:bg-muted/50 inline-flex h-11 items-center gap-1.5 rounded-lg px-5 text-sm font-medium'
+          className='rain-glass-card rain-glass-hover inline-flex h-11 items-center gap-1.5 rounded-full px-6 text-sm font-medium'
           render={
             <a href={docsUrl} target='_blank' rel='noopener noreferrer' />
           }
         >
-          <BookOpen className='text-muted-foreground/80 group-hover:text-foreground size-4 transition-colors duration-200' />
+          <BookOpen className='size-4' />
           <span>{t('Docs')}</span>
         </Button>
       )
@@ -70,62 +108,55 @@ export function Hero(props: HeroProps) {
     return (
       <Button
         variant='outline'
-        className='group border-border/50 hover:border-border hover:bg-muted/50 inline-flex h-11 items-center gap-1.5 rounded-lg px-5 text-sm font-medium'
+        className='rain-glass-card rain-glass-hover inline-flex h-11 items-center gap-1.5 rounded-full px-6 text-sm font-medium'
         render={<Link to={docsUrl} />}
       >
-        <BookOpen className='text-muted-foreground/80 group-hover:text-foreground size-4 transition-colors duration-200' />
+        <BookOpen className='size-4' />
         <span>{t('Docs')}</span>
       </Button>
     )
   }
 
   return (
-    <section className='relative z-10 overflow-hidden px-6 pt-24 pb-16 md:pt-32 md:pb-24 lg:pt-36 lg:pb-28'>
-      {/* Radial gradient background */}
-      <div
-        aria-hidden
-        className='pointer-events-none absolute inset-0 -z-10 opacity-25 dark:opacity-[0.12]'
-        style={{
-          background: [
-            'radial-gradient(ellipse 60% 50% at 20% 20%, oklch(0.72 0.18 250 / 80%) 0%, transparent 70%)',
-            'radial-gradient(ellipse 50% 40% at 80% 15%, oklch(0.65 0.15 200 / 60%) 0%, transparent 70%)',
-            'radial-gradient(ellipse 40% 35% at 40% 80%, oklch(0.70 0.12 280 / 40%) 0%, transparent 70%)',
-          ].join(', '),
-        }}
-      />
-      {/* Grid pattern */}
-      <div
-        aria-hidden
-        className='absolute inset-0 -z-10 bg-[linear-gradient(to_right,var(--border)_1px,transparent_1px),linear-gradient(to_bottom,var(--border)_1px,transparent_1px)] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_30%,black_20%,transparent_100%)] bg-[size:4rem_4rem] opacity-[0.08]'
-      />
+    <section
+      className={cn(
+        'relative z-10 overflow-hidden px-6 pt-28 pb-20 md:pt-36 md:pb-28 lg:pt-40 lg:pb-32',
+        props.className
+      )}
+    >
+      <RainFluidBackdrop variant='hero' />
 
-      <div className='mx-auto grid max-w-6xl grid-cols-1 items-start gap-12 lg:grid-cols-12 lg:gap-8'>
-        {/* Left Column: Title, description, action buttons and application support */}
+      <div className='mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-10'>
+        {/* Left Column: Generous Whitespace, Brand Bar, Endpoint Copy & Clients */}
         <div className='flex flex-col items-start text-left lg:col-span-6'>
-          {/* Top Pill Badge */}
           <div
-            className='landing-animate-fade-up mb-5 inline-flex items-center gap-1.5 rounded-full border border-blue-500/20 bg-blue-500/5 px-3 py-1.5 text-[11px] font-medium text-blue-600 opacity-0 shadow-xs dark:border-blue-400/20 dark:bg-blue-400/5 dark:text-blue-400'
+            className='landing-animate-fade-up rain-gateway-pill mb-6 inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 font-mono text-xs font-medium opacity-0'
             style={{ animationDelay: '0ms' }}
           >
-            <span className='relative flex size-1.5'>
-              <span className='absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-75' />
-              <span className='relative inline-flex size-1.5 rounded-full bg-blue-500 dark:bg-blue-400' />
-            </span>
-            <span>{t('AI Application Infrastructure Foundation')}</span>
+            <span className='size-1.5 rounded-full bg-[#30d3be]' />
+            <span>AI API GATEWAY</span>
           </div>
 
           <h1
-            className='landing-animate-fade-up text-[clamp(2.25rem,4.5vw,3.25rem)] leading-[1.15] font-bold tracking-tight'
+            className='landing-animate-fade-up text-[clamp(2.35rem,4.6vw,3.35rem)] leading-[1.16] font-extrabold tracking-tight opacity-0'
             style={{ animationDelay: '60ms' }}
           >
             {t('Unified API Gateway for')}
             <br />
-            <span className='bg-gradient-to-r from-blue-400 via-violet-400 to-purple-500 bg-clip-text text-transparent'>
+            <span className='rain-gradient-text'>
               {t('Vast Range of AI Models')}
             </span>
           </h1>
+
+          {/* Signature Rounded Fluid Gradient Accent Bar */}
+          <div
+            aria-hidden='true'
+            className='landing-animate-fade-up rain-brand-bar mt-5 opacity-0'
+            style={{ animationDelay: '90ms' }}
+          />
+
           <p
-            className='landing-animate-fade-up text-muted-foreground/80 mt-5 max-w-xl text-base leading-relaxed opacity-0 md:text-[15px]'
+            className='landing-animate-fade-up text-muted-foreground mt-6 max-w-lg text-base leading-relaxed opacity-0'
             style={{ animationDelay: '120ms' }}
           >
             {t(
@@ -133,25 +164,59 @@ export function Hero(props: HeroProps) {
             )}
           </p>
 
+          {/* Instant Gateway Base URL Copy Box */}
           <div
-            className='landing-animate-fade-up mt-8 flex flex-wrap items-center gap-3 opacity-0'
+            className='landing-animate-fade-up rain-glass-card mt-7 flex w-full max-w-md items-center justify-between gap-2.5 rounded-2xl p-1.5 pl-3.5 opacity-0'
+            style={{ animationDelay: '150ms' }}
+          >
+            <div className='flex min-w-0 items-center gap-2.5'>
+              <span className='rounded-md bg-[#2864e8]/10 px-2 py-0.5 font-mono text-xs font-semibold text-[#2864e8] dark:bg-[#30d3be]/14 dark:text-[#30d3be]'>
+                ENDPOINT
+              </span>
+              <code className='text-foreground/90 truncate font-mono text-xs sm:text-sm'>
+                {gatewayBaseUrl}
+              </code>
+            </div>
+            <CopyButton
+              value={gatewayBaseUrl}
+              variant='ghost'
+              size='sm'
+              tooltip={t('Copy to clipboard')}
+              successTooltip={t('Copied!')}
+              className='rain-glass-pill h-8 rounded-xl px-3 text-xs font-medium'
+              iconClassName='size-3.5'
+            >
+              <span>{t('Copy')}</span>
+            </CopyButton>
+          </div>
+
+          {/* Primary & Secondary CTAs */}
+          <div
+            className='landing-animate-fade-up mt-8 flex flex-wrap items-center gap-3.5 opacity-0'
             style={{ animationDelay: '180ms' }}
           >
             {props.isAuthenticated ? (
               <>
                 <Button
-                  className='group h-11 rounded-lg px-5 text-sm font-medium'
+                  className='rain-btn-fluid group h-11 rounded-full px-6 text-sm font-semibold'
                   render={<Link to='/dashboard' />}
                 >
                   {t('Go to Dashboard')}
                   <ArrowRight className='ml-1.5 size-4 transition-transform duration-200 group-hover:translate-x-0.5' />
+                </Button>
+                <Button
+                  variant='outline'
+                  className='rain-glass-card rain-glass-hover h-11 rounded-full px-6 text-sm font-medium'
+                  render={<Link to='/pricing' />}
+                >
+                  {t('View Pricing')}
                 </Button>
                 {renderDocsButton()}
               </>
             ) : (
               <>
                 <Button
-                  className='group h-11 rounded-lg px-5 text-sm font-medium'
+                  className='rain-btn-fluid group h-11 rounded-full px-7 text-sm font-semibold'
                   render={<Link to='/sign-up' />}
                 >
                   {t('Get Started')}
@@ -159,85 +224,79 @@ export function Hero(props: HeroProps) {
                 </Button>
                 <Button
                   variant='outline'
-                  className='border-border/50 hover:border-border hover:bg-muted/50 h-11 rounded-lg px-5 text-sm font-medium'
+                  className='rain-glass-card rain-glass-hover h-11 rounded-full px-6 text-sm font-medium'
                   render={<Link to='/pricing' />}
                 >
                   {t('View Pricing')}
                 </Button>
-                {renderDocsButton()}
               </>
             )}
           </div>
 
-          {/* Supported Apps (参考图二样式，进行卡片化和信息扩充设计，增加视觉高度) */}
+          {/* Supported Applications (Zero external broken favicons) */}
           <div
             className='landing-animate-fade-up mt-10 w-full max-w-xl opacity-0'
             style={{ animationDelay: '240ms' }}
           >
-            <div className='mb-4 flex flex-col gap-1'>
-              <span className='text-muted-foreground/50 text-[10px] font-bold tracking-[0.15em] uppercase'>
+            <div className='mb-3.5 flex flex-col gap-1'>
+              <span className='text-muted-foreground/75 font-mono text-xs font-semibold tracking-wider uppercase'>
                 {t('Supported Applications')}
               </span>
-              <p className='text-muted-foreground/60 text-xs leading-relaxed'>
+              <p className='text-muted-foreground text-xs leading-relaxed'>
                 {t(
                   'Supports one-click configuration and perfectly adapts to NewAPI multi-protocol configuration.'
                 )}
               </p>
             </div>
-            <div className='flex flex-wrap items-center gap-3'>
-              {/* Cherry Studio */}
+            <div className='flex flex-wrap items-center gap-2.5'>
               <a
                 href='https://cherry-ai.com'
                 target='_blank'
                 rel='noopener noreferrer'
-                className='group border-border/40 bg-muted/15 text-foreground/80 hover:border-border hover:bg-muted/30 hover:text-foreground flex items-center gap-3 rounded-full border px-5 py-2.5 text-sm font-medium shadow-[0_1px_2.5px_rgba(0,0,0,0.01)] backdrop-blur-xs transition-all duration-300 hover:scale-[1.02]'
+                className='rain-glass-pill hover:border-primary/40 text-foreground/90 hover:text-foreground inline-flex items-center gap-2.5 rounded-full px-4 py-2 text-xs font-medium transition-all duration-200'
               >
-                <CherryStudio.Color size={24} className='shrink-0' />
+                <CherryStudio.Color size={18} className='shrink-0' />
                 <span>Cherry Studio</span>
               </a>
 
-              {/* CC Switch */}
               <a
                 href='https://ccswitch.io'
                 target='_blank'
                 rel='noopener noreferrer'
-                className='group border-border/40 bg-muted/15 text-foreground/80 hover:border-border hover:bg-muted/30 hover:text-foreground flex items-center gap-3 rounded-full border px-5 py-2.5 text-sm font-medium shadow-[0_1px_2.5px_rgba(0,0,0,0.01)] backdrop-blur-xs transition-all duration-300 hover:scale-[1.02]'
+                className='rain-glass-pill hover:border-primary/40 text-foreground/90 hover:text-foreground inline-flex items-center gap-2.5 rounded-full px-4 py-2 text-xs font-medium transition-all duration-200'
               >
-                <img
-                  src='https://ccswitch.io/favicon.png'
-                  alt='CC Switch'
-                  className='size-6 shrink-0 rounded-md object-contain'
-                  onError={(e) => {
-                    // Fallback to a styled text avatar if the remote favicon fails to load in sandbox or local environments
-                    e.currentTarget.style.display = 'none'
-                    const fallback = e.currentTarget.nextSibling as HTMLElement
-                    if (fallback) fallback.style.display = 'flex'
-                  }}
-                />
-                <span
-                  style={{ display: 'none' }}
-                  className='size-6 shrink-0 items-center justify-center rounded-md bg-blue-500/10 text-[10px] font-bold text-blue-600 dark:bg-blue-400/10 dark:text-blue-400'
-                >
-                  CC
-                </span>
+                <CcSwitchIcon />
                 <span>CC Switch</span>
               </a>
 
-              {/* "更多" */}
-              <div className='group border-border/40 bg-muted/15 text-foreground/55 hover:border-border hover:bg-muted/30 hover:text-foreground flex cursor-default items-center gap-2.5 rounded-full border px-5 py-2.5 text-sm font-medium shadow-[0_1px_2.5px_rgba(0,0,0,0.01)] backdrop-blur-xs transition-all duration-300 hover:scale-[1.02]'>
-                <MoreIcon />
-                <span>{t('More Apps')}</span>
-              </div>
+              <Link
+                to='/pricing'
+                className='rain-glass-pill hover:border-primary/40 text-foreground/90 hover:text-foreground inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium transition-all duration-200'
+              >
+                <ClaudeCodeIcon />
+                <span>Claude Code</span>
+              </Link>
+
+              <Link
+                to='/pricing'
+                className='rain-glass-pill hover:border-primary/40 text-foreground/85 hover:text-foreground inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium transition-all duration-200'
+              >
+                <Terminal className='size-3.5 text-[#2864e8] dark:text-[#30d3be]' />
+                <span>Cursor · Codex</span>
+              </Link>
             </div>
           </div>
         </div>
 
-        {/* Right Column: Hero Terminal API Demo */}
+        {/* Right Column: Frosted Glass Multi-Protocol API Inspector */}
         <div
           className='landing-animate-fade-up flex w-full justify-center opacity-0 lg:col-span-6'
-          style={{ animationDelay: '320ms' }}
+          style={{ animationDelay: '300ms' }}
         >
-          <HeroTerminalDemo className='mt-8 lg:mt-0' />
+          <HeroTerminalDemo
+            baseUrl={gatewayBaseUrl.replace(/\/v1$/, '')}
+            className='mt-6 lg:mt-0'
+          />
         </div>
       </div>
     </section>

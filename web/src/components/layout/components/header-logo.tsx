@@ -16,6 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useState } from 'react'
+
+import { DEFAULT_LOGO } from '@/lib/constants'
 import { cn } from '@/lib/utils'
 
 interface HeaderLogoProps {
@@ -27,24 +30,29 @@ interface HeaderLogoProps {
 }
 
 /**
- * Logo component for header with loading state
- * Shows image only when fully loaded for smooth UX
+ * Flat 2D header logo with graceful fallback to the bundled RainAI mark
+ * whenever a configured external logo URL fails to load.
  */
-export function HeaderLogo({
-  src,
-  alt = 'logo',
-  loading,
-  logoLoaded,
-  className,
-}: HeaderLogoProps) {
+export function HeaderLogo(props: HeaderLogoProps) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  const rawSrc = (props.src || '').trim()
+  const resolvedSrc = rawSrc && failedSrc !== rawSrc ? rawSrc : DEFAULT_LOGO
+
   return (
     <img
-      src={src}
-      alt={alt}
+      src={resolvedSrc}
+      alt={props.alt ?? 'RainAI'}
+      onError={() => {
+        if (rawSrc && rawSrc !== DEFAULT_LOGO) {
+          setFailedSrc(rawSrc)
+        }
+      }}
       className={cn(
-        'h-6 w-6 rounded-full transition-opacity duration-200',
-        !loading && logoLoaded ? 'opacity-100' : 'opacity-0',
-        className
+        'h-7 w-7 object-contain transition-opacity duration-200 select-none',
+        !props.loading && (props.logoLoaded || resolvedSrc === DEFAULT_LOGO)
+          ? 'opacity-100'
+          : 'opacity-0',
+        props.className
       )}
     />
   )
