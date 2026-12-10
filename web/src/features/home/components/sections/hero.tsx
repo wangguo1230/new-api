@@ -24,6 +24,7 @@ import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
 import { RainFluidBackdrop } from '@/components/rain-fluid-backdrop'
+import { RainWechatBadge } from '@/components/rain-wechat-badge'
 import { Button } from '@/components/ui/button'
 import { useStatus } from '@/hooks/use-status'
 import { cn } from '@/lib/utils'
@@ -233,9 +234,32 @@ export function Hero(props: HeroProps) {
             )}
           </div>
 
+          {/* Concise B2B & University Cooperation Trust Strip */}
+          <div
+            className='landing-animate-fade-up text-muted-foreground mt-6 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs opacity-0'
+            style={{ animationDelay: '210ms' }}
+          >
+            <span className='inline-flex items-center gap-1.5 font-medium text-[#2864e8] dark:text-[#30d3be]'>
+              <span className='size-1.5 rounded-full bg-[#30d3be]' />
+              {t('Enterprise & University Partner')}
+            </span>
+            <span aria-hidden='true' className='opacity-40'>
+              ·
+            </span>
+            <span>{t('Corporate Transfer')}</span>
+            <span aria-hidden='true' className='opacity-40'>
+              ·
+            </span>
+            <span>{t('Enterprise Invoicing')}</span>
+            <span aria-hidden='true' className='opacity-40'>
+              ·
+            </span>
+            <RainWechatBadge variant='inline' />
+          </div>
+
           {/* Supported Applications (Zero external broken favicons) */}
           <div
-            className='landing-animate-fade-up mt-10 w-full max-w-xl opacity-0'
+            className='landing-animate-fade-up mt-8 w-full max-w-xl opacity-0'
             style={{ animationDelay: '240ms' }}
           >
             <div className='mb-3.5 flex flex-col gap-1'>

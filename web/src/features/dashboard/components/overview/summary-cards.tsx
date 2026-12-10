@@ -23,6 +23,7 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { StaggerContainer, StaggerItem } from '@/components/page-transition'
+import { RainWechatBadge } from '@/components/rain-wechat-badge'
 import { Button } from '@/components/ui/button'
 import { getUserQuotaDates } from '@/features/dashboard/api'
 import { useSummaryCardsConfig } from '@/features/dashboard/hooks/use-dashboard-config'
@@ -347,13 +348,21 @@ export function SummaryCards() {
             </div>
           </div>
 
-          <Button
-            className='rain-btn-fluid justify-between rounded-xl font-semibold'
-            render={<Link to='/wallet' />}
-          >
-            <span>{t('Wallet')}</span>
-            <ArrowRight data-icon='inline-end' />
-          </Button>
+          <div className='flex flex-col gap-2'>
+            <Button
+              className='rain-btn-fluid justify-between rounded-xl font-semibold'
+              render={<Link to='/wallet' />}
+            >
+              <span>{t('Wallet')}</span>
+              <ArrowRight data-icon='inline-end' />
+            </Button>
+            <div className='text-muted-foreground flex flex-wrap items-center justify-between gap-1 text-[11px]'>
+              <span>
+                {t('Corporate Transfer')} / {t('Enterprise Invoicing')}
+              </span>
+              <RainWechatBadge variant='inline' className='text-[11px]' />
+            </div>
+          </div>
         </div>
       </div>
     </div>

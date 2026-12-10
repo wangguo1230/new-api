@@ -21,6 +21,7 @@ import { Fragment, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { RainBrandLogo } from '@/components/rain-brand-logo'
+import { RainWechatBadge } from '@/components/rain-wechat-badge'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { cn } from '@/lib/utils'
@@ -267,9 +268,13 @@ export function Footer(props: FooterProps) {
                 imgClassName='h-7 sm:h-8'
               />
             </Link>
-            <p className='text-muted-foreground/70 mt-3 max-w-[220px] text-xs leading-relaxed'>
-              {t('Powerful API Management Platform')}
+            <p className='text-muted-foreground/75 mt-3 max-w-[260px] text-xs leading-relaxed'>
+              {t('Enterprise & University Partner')} · {t('Corporate Transfer')}{' '}
+              · {t('Official Invoicing')}
             </p>
+            <div className='mt-3'>
+              <RainWechatBadge variant='pill' />
+            </div>
           </div>
 
           {/* Links columns */}

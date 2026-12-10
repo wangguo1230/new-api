@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { RainBrandLogo } from '@/components/rain-brand-logo'
 import { RainFluidBackdrop } from '@/components/rain-fluid-backdrop'
+import { RainWechatBadge } from '@/components/rain-wechat-badge'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useSystemConfig } from '@/hooks/use-system-config'
@@ -111,14 +112,17 @@ export function AuthLayout(props: AuthLayoutProps) {
               </div>
             </div>
 
-            <div className='text-muted-foreground flex flex-wrap items-center gap-3 pt-8 font-mono text-xs tracking-wider'>
-              <span>OPENAI</span>
-              <span>·</span>
-              <span>CLAUDE</span>
-              <span>·</span>
-              <span>GEMINI</span>
-              <span>·</span>
-              <span>STREAM SSE</span>
+            <div className='space-y-3 pt-8'>
+              <div className='text-muted-foreground flex flex-wrap items-center gap-2 text-xs'>
+                <span className='font-medium text-[#2864e8] dark:text-[#30d3be]'>
+                  {t('Enterprise & University Partner')}
+                </span>
+                <span>·</span>
+                <span>{t('Corporate Transfer')}</span>
+                <span>·</span>
+                <span>{t('Enterprise Invoicing')}</span>
+              </div>
+              <RainWechatBadge variant='pill' />
             </div>
           </div>
 

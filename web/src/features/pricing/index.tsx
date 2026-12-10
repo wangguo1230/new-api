@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 import { PublicLayout } from '@/components/layout'
 import { PageTransition } from '@/components/page-transition'
 import { RainFluidBackdrop } from '@/components/rain-fluid-backdrop'
+import { RainWechatBadge } from '@/components/rain-wechat-badge'
 
 import {
   LoadingSkeleton,
@@ -192,6 +193,17 @@ export function Pricing() {
               )}
               className='mx-auto mt-5 max-w-2xl sm:mt-7'
             />
+            <div className='rain-glass-pill text-muted-foreground mx-auto mt-4 inline-flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 rounded-full px-4 py-1.5 text-xs'>
+              <span className='font-medium text-[#2864e8] dark:text-[#30d3be]'>
+                {t('Enterprise & University Partner')}
+              </span>
+              <span aria-hidden='true'>·</span>
+              <span>{t('Corporate Transfer')}</span>
+              <span aria-hidden='true'>·</span>
+              <span>{t('Official Invoicing')}</span>
+              <span aria-hidden='true'>·</span>
+              <RainWechatBadge variant='inline' />
+            </div>
           </header>
 
           <div className='grid gap-4 xl:grid-cols-[280px_minmax(0,1fr)]'>
