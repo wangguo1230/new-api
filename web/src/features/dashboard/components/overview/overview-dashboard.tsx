@@ -58,6 +58,7 @@ import { ROLE } from '@/lib/roles'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
+import '@/styles/songsong-dashboard.css'
 
 import {
   useApiInfo,
@@ -629,7 +630,9 @@ export function OverviewDashboard() {
 
   return (
     <SectionPageLayout>
-      <SectionPageLayout.Title>{t('Overview')}</SectionPageLayout.Title>
+      <SectionPageLayout.Title>
+        <span className='ssd-page-title'>{t('Overview')}</span>
+      </SectionPageLayout.Title>
       <SectionPageLayout.Actions>
         {setupStatusReady && setupComplete && (
           <Button
@@ -646,25 +649,30 @@ export function OverviewDashboard() {
         )}
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
-        <div className='flex flex-col gap-6'>
+        <div className='songsong-dashboard flex flex-col gap-6'>
+          <div className='ssd-ambient' aria-hidden='true'>
+            <div className='ssd-ambient-glow' />
+            <div className='ssd-ambient-glow ssd-ambient-glow--warm' />
+            <div className='ssd-ambient-grain' />
+          </div>
           <div id={setupGuideId} hidden={!setupGuideExpanded}>
             {setupGuideExpanded && (
               <CardStaggerContainer className='grid items-stretch gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]'>
-                <CardStaggerItem className='border-border/60 bg-card h-full overflow-hidden rounded-2xl border shadow-[0_1px_2px_0_color-mix(in_oklch,var(--foreground)_4%,transparent),0_4px_12px_-4px_color-mix(in_oklch,var(--foreground)_6%,transparent)]'>
+                <CardStaggerItem className='ssd-card border-border/60 bg-card h-full overflow-hidden rounded-2xl border shadow-[0_1px_2px_0_color-mix(in_oklch,var(--foreground)_4%,transparent),0_4px_12px_-4px_color-mix(in_oklch,var(--foreground)_6%,transparent)]'>
                   <div className='relative h-full overflow-hidden p-4 sm:p-6'>
                     <SetupGuideBackdrop />
                     <div className='relative grid gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]'>
                       <div className='flex min-w-0 flex-col gap-6'>
                         <div className='flex flex-wrap items-start justify-between gap-3'>
                           <div className='flex max-w-2xl flex-col gap-2'>
-                            <div className='text-muted-foreground bg-background/60 border-border/60 inline-flex w-fit items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium tracking-wider uppercase backdrop-blur'>
+                            <div className='ssd-pill text-muted-foreground bg-background/60 border-border/60 inline-flex w-fit items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium tracking-wider uppercase backdrop-blur'>
                               <ListChecks
                                 className='size-3'
                                 aria-hidden='true'
                               />
                               {t('Get started')}
                             </div>
-                            <h3 className='text-2xl font-semibold -tracking-[0.02em] sm:text-[28px] sm:leading-[1.2]'>
+                            <h3 className='ssd-hero-title text-2xl font-semibold -tracking-[0.045em] sm:text-[30px] sm:leading-[1.12]'>
                               {t('Build on your API gateway in minutes')}
                             </h3>
                             <p className='text-muted-foreground/90 max-w-xl text-sm leading-relaxed'>
@@ -711,7 +719,7 @@ export function OverviewDashboard() {
                   </div>
                 </CardStaggerItem>
 
-                <CardStaggerItem className='border-border/60 bg-card h-full rounded-2xl border p-4 shadow-[0_1px_2px_0_color-mix(in_oklch,var(--foreground)_4%,transparent),0_4px_12px_-4px_color-mix(in_oklch,var(--foreground)_6%,transparent)] sm:p-6'>
+                <CardStaggerItem className='ssd-card border-border/60 bg-card h-full rounded-2xl border p-4 shadow-[0_1px_2px_0_color-mix(in_oklch,var(--foreground)_4%,transparent),0_4px_12px_-4px_color-mix(in_oklch,var(--foreground)_6%,transparent)] sm:p-6'>
                   <div className='flex h-full flex-col gap-4'>
                     <div className='flex flex-col gap-2'>
                       <div className='text-muted-foreground text-[11px] font-medium tracking-wider uppercase'>
@@ -733,7 +741,7 @@ export function OverviewDashboard() {
           </div>
           {!setupGuideExpanded && !setupComplete && (
             <CardStaggerContainer>
-              <CardStaggerItem className='border-border/60 bg-card overflow-hidden rounded-2xl border shadow-[0_1px_2px_0_color-mix(in_oklch,var(--foreground)_4%,transparent),0_4px_12px_-4px_color-mix(in_oklch,var(--foreground)_6%,transparent)]'>
+              <CardStaggerItem className='ssd-card border-border/60 bg-card overflow-hidden rounded-2xl border shadow-[0_1px_2px_0_color-mix(in_oklch,var(--foreground)_4%,transparent),0_4px_12px_-4px_color-mix(in_oklch,var(--foreground)_6%,transparent)]'>
                 <div className='relative overflow-hidden px-4 py-3 sm:px-5'>
                   <SetupGuideBackdrop compact />
                   <div className='relative flex flex-wrap items-center justify-between gap-3'>

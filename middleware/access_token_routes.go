@@ -58,6 +58,10 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/verify/methods":             accessTokenAnyRule,
 	"POST /api/verify":                    accessTokenAnyRule,
 
+	// router/api-router.go: /api/pelican (signed-in viewers)
+	"GET /api/pelican":             accessTokenScopeRule("profile:read"),
+	"GET /api/pelican/artwork/:id": accessTokenScopeRule("profile:read"),
+
 	// router/api-router.go: /api/user (self)
 	"GET /api/user/sessions":                       accessTokenSessionRule,
 	"DELETE /api/user/sessions/:sid":               accessTokenSessionRule,

@@ -1,0 +1,296 @@
+/* SongSong dashboard — warm paper canvas, orange signal, youthful motion.
+ * Scoped to the Overview page so the rest of the admin keeps its own motion
+ * budget. Every animation is disabled under prefers-reduced-motion. */
+
+.songsong-dashboard {
+  position: relative;
+  isolation: isolate;
+  --ssd-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ── Page title: a live orange dot beside the heading ───────────────────── */
+.ssd-page-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.ssd-page-title::before {
+  content: '';
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: var(--primary);
+  box-shadow: 0 0 0 4px color-mix(in oklch, var(--primary) 16%, transparent);
+  animation: ssd-breathe 2.8s ease-in-out infinite;
+}
+
+/* ── Ambient light + grain behind the content ───────────────────────────── */
+.ssd-ambient {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: min(26rem, 70vh);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ssd-ambient-glow {
+  position: absolute;
+  top: -14rem;
+  right: 4%;
+  width: 34rem;
+  height: 30rem;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklch, var(--primary) 20%, transparent),
+    transparent 72%
+  );
+  filter: blur(28px);
+  animation: ssd-drift 16s ease-in-out infinite alternate;
+}
+
+.ssd-ambient-glow--warm {
+  top: -18rem;
+  right: auto;
+  left: 2%;
+  background: radial-gradient(
+    closest-side,
+    rgb(255 176 102 / 0.22),
+    transparent 70%
+  );
+  animation-duration: 22s;
+  animation-direction: alternate-reverse;
+}
+
+.ssd-ambient-grain {
+  position: absolute;
+  inset: 0;
+  opacity: 0.16;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+
+/* ── Cards: warm hover glow ─────────────────────────────────────────────── */
+.songsong-dashboard .ssd-card {
+  transition:
+    border-color 0.35s var(--ssd-ease),
+    box-shadow 0.35s var(--ssd-ease);
+}
+
+@media (hover: hover) {
+  .songsong-dashboard .ssd-card:hover {
+    border-color: color-mix(in oklch, var(--primary) 28%, var(--border));
+    box-shadow:
+      0 1px 2px rgb(27 23 19 / 0.04),
+      0 22px 44px -28px color-mix(in oklch, var(--primary) 55%, transparent);
+  }
+
+  .songsong-dashboard .ssd-panel:hover {
+    border-color: color-mix(in oklch, var(--primary) 24%, var(--border));
+    box-shadow:
+      0 1px 2px rgb(27 23 19 / 0.04),
+      0 18px 36px -26px color-mix(in oklch, var(--primary) 45%, transparent);
+  }
+}
+
+/* ── Setup guide hero ───────────────────────────────────────────────────── */
+.songsong-dashboard .ssd-hero-title {
+  background-image: linear-gradient(
+    100deg,
+    var(--foreground) 0%,
+    var(--foreground) 42%,
+    #a63d16 68%,
+    var(--primary) 96%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: ssd-sheen 10s var(--ssd-ease) infinite;
+}
+
+.songsong-dashboard .ssd-pill::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 14%, transparent);
+  animation: ssd-breathe 2.8s ease-in-out infinite;
+}
+
+/* ── Stat cards: value blur-in, sparkline draw, health pulse ────────────── */
+.songsong-dashboard .ssd-stat-value {
+  animation: ssd-value-in 0.65s var(--ssd-ease) both;
+}
+
+.songsong-dashboard .ssd-spark-line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: ssd-draw 1.5s var(--ssd-ease) 0.25s forwards;
+}
+
+.songsong-dashboard .ssd-spark-area {
+  opacity: 0;
+  animation: ssd-fade 0.9s ease-out 0.6s forwards;
+}
+
+.songsong-dashboard .ssd-health-dot {
+  animation: ssd-breathe 2.4s ease-in-out infinite;
+}
+
+.songsong-dashboard .ssd-wallet-btn {
+  box-shadow: 0 10px 24px -14px
+    color-mix(in oklch, var(--primary) 70%, transparent);
+}
+
+.songsong-dashboard .ssd-wallet-btn svg {
+  transition: transform 0.3s var(--ssd-ease);
+}
+
+.songsong-dashboard .ssd-wallet-btn:hover svg {
+  transform: translateX(3px);
+}
+
+/* ── Content panels: orange tick under each panel title ─────────────────── */
+.songsong-dashboard .ssd-panel {
+  transition:
+    border-color 0.35s var(--ssd-ease),
+    box-shadow 0.35s var(--ssd-ease);
+}
+
+.songsong-dashboard .ssd-panel-header {
+  position: relative;
+}
+
+.songsong-dashboard .ssd-panel-header::after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  left: 1rem;
+  width: 2.4rem;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--primary),
+    color-mix(in oklch, var(--primary) 0%, transparent)
+  );
+  opacity: 0.8;
+}
+
+@media (min-width: 640px) {
+  .songsong-dashboard .ssd-panel-header::after {
+    left: 1.5rem;
+  }
+}
+
+/* ── Keyframes ──────────────────────────────────────────────────────────── */
+@keyframes ssd-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+@keyframes ssd-drift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(-40px, 26px, 0) scale(1.08);
+  }
+}
+
+@keyframes ssd-sheen {
+  0%,
+  100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+@keyframes ssd-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes ssd-fade {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ssd-value-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+/* ── Dark mode coordination ─────────────────────────────────────────────── */
+.dark .ssd-ambient-grain {
+  opacity: 0.08;
+  mix-blend-mode: screen;
+}
+
+.dark .songsong-dashboard .ssd-hero-title {
+  background-image: linear-gradient(
+    100deg,
+    var(--foreground) 0%,
+    var(--foreground) 45%,
+    #d0714b 70%,
+    var(--chart-1) 100%
+  );
+}
+
+.dark .songsong-dashboard .ssd-card:hover,
+.dark .songsong-dashboard .ssd-panel:hover {
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.3),
+    0 24px 48px -30px color-mix(in oklch, var(--primary) 65%, transparent);
+}
+
+/* ── Reduced motion ─────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .ssd-page-title::before,
+  .ssd-ambient-glow,
+  .ssd-hero-title,
+  .ssd-pill::before,
+  .ssd-stat-value,
+  .ssd-spark-line,
+  .ssd-spark-area,
+  .ssd-health-dot,
+  .ssd-wallet-btn svg {
+    animation: none !important;
+  }
+
+  .ssd-spark-line {
+    stroke-dashoffset: 0;
+  }
+
+  .ssd-spark-area {
+    opacity: 1;
+  }
+
+  .ssd-hero-title {
+    background-image: none;
+    -webkit-text-fill-color: currentColor;
+  }
+}

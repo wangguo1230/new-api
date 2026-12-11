@@ -170,7 +170,11 @@ function LineSparkline(props: { values?: number[]; tone: StatCardTone }) {
             <stop offset='100%' stopColor='currentColor' stopOpacity='0' />
           </linearGradient>
         </defs>
-        <path d={paths.areaPath} fill={`url(#${gradientId})`} />
+        <path
+          d={paths.areaPath}
+          fill={`url(#${gradientId})`}
+          className='ssd-spark-area'
+        />
         <path
           d={paths.linePath}
           fill='none'
@@ -179,6 +183,8 @@ function LineSparkline(props: { values?: number[]; tone: StatCardTone }) {
           strokeLinejoin='round'
           strokeWidth='2.25'
           vectorEffect='non-scaling-stroke'
+          pathLength={1}
+          className='ssd-spark-line'
         />
       </svg>
     </div>
@@ -273,7 +279,7 @@ export function StatCard(props: StatCardProps) {
   } else {
     valueContent = (
       <div className='flex flex-col gap-1'>
-        <div className='text-foreground font-mono text-lg font-semibold -tracking-[0.02em] break-all tabular-nums sm:text-[28px] sm:leading-[1.15]'>
+        <div className='ssd-stat-value text-foreground font-mono text-lg font-semibold -tracking-[0.02em] break-all tabular-nums sm:text-[28px] sm:leading-[1.15]'>
           {props.value}
         </div>
         <p

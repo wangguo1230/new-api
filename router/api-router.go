@@ -26,6 +26,7 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.GET("/setup", controller.GetSetup)
 		apiRouter.POST("/setup", anonymousRequestBodyLimit, controller.PostSetup)
 		apiRouter.GET("/status", controller.GetStatus)
+		apiRouter.GET("/status/channels", controller.GetPublicChannelStatus)
 		apiRouter.GET("/uptime/status", controller.GetUptimeKumaStatus)
 		apiRouter.GET("/models", middleware.UserAuth(), controller.DashboardListModels)
 		apiRouter.GET("/status/test", middleware.AdminAuth(), controller.TestStatus)
@@ -286,6 +287,14 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			requestPluginRoute.PUT("/instances", controller.UpdateRequestPluginInstances)
 			requestPluginRoute.POST("/dry_run", controller.DryRunRequestPlugins)
+		}
+		// Pelican test (鹈鹕测智): every signed-in user may read enabled channels
+		// and their artwork; configuration and runs live under /channel.
+		pelicanRoute := apiRouter.Group("/pelican")
+		pelicanRoute.Use(middleware.UserAuth())
+		{
+			pelicanRoute.GET("", controller.GetPelicanChannels)
+			pelicanRoute.GET("/artwork/:id", middleware.DisableCache(), controller.GetPelicanArtwork)
 		}
 		registerChannelRoutes(apiRouter)
 		registerAuthzRoutes(apiRouter)

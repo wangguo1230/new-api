@@ -886,6 +886,19 @@ func buildTestRequest(model string, endpointType string, channel *model.Channel,
 	return testRequest
 }
 
+func GetPublicChannelStatus(c *gin.Context) {
+	days := model.NormalizeChannelStatusDays(0)
+	if parsed, err := strconv.Atoi(c.Query("days")); err == nil {
+		days = model.NormalizeChannelStatusDays(parsed)
+	}
+	data, err := model.PublicChannelStatuses(c.Request.Context(), time.Now(), days)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Channel status unavailable"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "days": days, "data": data})
+}
+
 func TestChannel(c *gin.Context) {
 	channelId, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
@@ -919,6 +932,10 @@ func TestChannel(c *gin.Context) {
 		requestCtx = c.Request.Context()
 	}
 	result := testChannel(requestCtx, channel, testUserID, testModel, endpointType, isStream)
+	milliseconds := time.Since(tik).Milliseconds()
+	if requestCtx.Err() == nil {
+		model.RecordChannelTest(channel.Id, result.localErr == nil && result.newAPIError == nil, milliseconds)
+	}
 	if result.localErr != nil {
 		resp := gin.H{
 			"success": false,
@@ -931,8 +948,6 @@ func TestChannel(c *gin.Context) {
 		c.JSON(http.StatusOK, resp)
 		return
 	}
-	tok := time.Now()
-	milliseconds := tok.Sub(tik).Milliseconds()
 	go channel.UpdateResponseTime(milliseconds)
 	consumedTime := float64(milliseconds) / 1000.0
 	if result.newAPIError != nil {
@@ -992,7 +1007,9 @@ func testChannelForHealthCheck(ctx context.Context, channel *model.Channel, test
 		}
 	}
 
-	if newAPIError == nil {
+	succeeded := result.localErr == nil && newAPIError == nil
+	model.RecordChannelTest(channel.Id, succeeded, milliseconds)
+	if succeeded {
 		summary.Succeeded++
 	} else {
 		summary.Failed++

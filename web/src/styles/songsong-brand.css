@@ -1,0 +1,53 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+/* Flowing gradient wordmark for the console brand, sharing the home hero's
+ * orange-to-ink palette and motion. */
+.ss-brand-wordmark {
+  background: linear-gradient(
+    110deg,
+    #ff8a5c 0%,
+    #d7a897 28%,
+    #809dad 56%,
+    #1e3445 82%,
+    #0a0a0a 100%
+  );
+  background-position: 0% 50%;
+  background-size: 220% 100%;
+  background-clip: text;
+  color: transparent;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: ss-brand-flow 7s ease-in-out infinite alternate;
+}
+
+@keyframes ss-brand-flow {
+  from {
+    background-position: 0% 50%;
+  }
+
+  to {
+    background-position: 100% 50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ss-brand-wordmark {
+    animation: none;
+  }
+}

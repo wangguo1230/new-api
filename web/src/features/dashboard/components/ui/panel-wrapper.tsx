@@ -54,7 +54,7 @@ function PanelHeader(props: {
   )
 
   return (
-    <div className='border-border/60 border-b px-4 py-4 sm:px-6'>
+    <div className='ssd-panel-header border-border/60 border-b px-4 py-4 sm:px-6'>
       {props.actions != null ? (
         <div className='flex items-start justify-between gap-2'>
           {heading}
@@ -72,7 +72,7 @@ export function PanelWrapper(props: PanelWrapperProps) {
   const resolvedEmptyMessage = props.emptyMessage ?? t('No data available')
   const height = props.height ?? 'h-64'
   const frameClassName = cn(
-    'border-border/60 bg-card overflow-hidden rounded-2xl border shadow-[0_1px_2px_0_color-mix(in_oklch,var(--foreground)_4%,transparent),0_4px_12px_-4px_color-mix(in_oklch,var(--foreground)_6%,transparent)] transition-shadow hover:shadow-[0_2px_4px_0_color-mix(in_oklch,var(--foreground)_5%,transparent),0_8px_20px_-6px_color-mix(in_oklch,var(--foreground)_8%,transparent)]',
+    'ssd-panel border-border/60 bg-card overflow-hidden rounded-2xl border shadow-[0_1px_2px_0_color-mix(in_oklch,var(--foreground)_4%,transparent),0_4px_12px_-4px_color-mix(in_oklch,var(--foreground)_6%,transparent)] transition-shadow hover:shadow-[0_2px_4px_0_color-mix(in_oklch,var(--foreground)_5%,transparent),0_8px_20px_-6px_color-mix(in_oklch,var(--foreground)_8%,transparent)]',
     props.className
   )
 

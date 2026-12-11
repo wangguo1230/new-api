@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, Flame, ShieldCheck, TrendingDown } from 'lucide-react'
+import type { Variants } from 'motion/react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -38,6 +39,25 @@ import { useAuthStore } from '@/stores/auth-store'
 import { StatCard } from '../ui/stat-card'
 
 const SUMMARY_SPARKLINE_BUCKETS = 12
+
+/* Softer, springier entrance than the shared stagger so the overview reads
+ * younger without touching animation tokens used elsewhere. */
+const SUMMARY_CONTAINER_VARIANTS: Variants = {
+  initial: {},
+  animate: {
+    transition: { staggerChildren: 0.08, delayChildren: 0.1 },
+  },
+}
+
+const SUMMARY_CARD_VARIANTS: Variants = {
+  initial: { opacity: 0, y: 18, scale: 0.96 },
+  animate: {
+    opacity: 1,
+    y: 0,
+    scale: 1,
+    transition: { type: 'spring', stiffness: 260, damping: 24, mass: 0.9 },
+  },
+}
 
 type SummarySparklineKey = 'balance' | 'usage' | 'requests'
 
@@ -267,11 +287,15 @@ export function SummaryCards() {
               </p>
             </div>
           </div>
-          <StaggerContainer className='grid grid-cols-3 gap-6'>
+          <StaggerContainer
+            className='grid grid-cols-3 gap-6'
+            variants={SUMMARY_CONTAINER_VARIANTS}
+          >
             {items.map((it) => (
               <StaggerItem
                 key={it.key}
-                className='bg-card border-border/50 hover:border-border rounded-md border p-3 shadow-xs transition-colors sm:p-4'
+                variants={SUMMARY_CARD_VARIANTS}
+                className='ssd-card bg-card border-border/50 rounded-md border p-3 shadow-xs sm:p-4'
               >
                 <StatCard
                   title={it.title}
@@ -290,7 +314,7 @@ export function SummaryCards() {
         </div>
 
         {/* 右：余额白卡（单色主色光晕） */}
-        <div className='bg-card border-border/50 relative flex flex-col justify-between gap-4 overflow-hidden rounded-md border p-4 shadow-xs'>
+        <div className='ssd-card bg-card border-border/50 relative flex flex-col justify-between gap-4 overflow-hidden rounded-md border p-4 shadow-xs'>
           <div
             className='pointer-events-none absolute -top-16 -right-16 size-48 rounded-full bg-[radial-gradient(closest-side,color-mix(in_oklch,var(--primary)_18%,transparent),transparent)] blur-2xl'
             aria-hidden='true'
@@ -302,7 +326,10 @@ export function SummaryCards() {
               </span>
               <span className='bg-muted/60 border-border/60 flex items-center gap-1.5 rounded-full border px-2 py-0.5'>
                 <span
-                  className={cn('size-1.5 rounded-full', healthCfg.dotClass)}
+                  className={cn(
+                    'ssd-health-dot size-1.5 rounded-full',
+                    healthCfg.dotClass
+                  )}
                   aria-hidden='true'
                 />
                 <span className='text-muted-foreground text-[11px] font-medium'>
@@ -354,7 +381,7 @@ export function SummaryCards() {
           </div>
 
           <Button
-            className='relative justify-between shadow-sm'
+            className='ssd-wallet-btn relative justify-between shadow-sm'
             render={<Link to='/wallet' />}
           >
             <span>{t('Wallet')}</span>
