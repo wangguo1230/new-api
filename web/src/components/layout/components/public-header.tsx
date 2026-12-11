@@ -221,7 +221,7 @@ export function PublicHeader(props: PublicHeaderProps) {
             className={cn(
               'flex items-center justify-between gap-2 transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]',
               scrolled
-                ? 'rain-glass-card h-13 rounded-full pr-2 pl-5'
+                ? 'rain-glass-nav h-13 rounded-full pr-2 pl-5'
                 : 'h-16 px-2'
             )}
           >

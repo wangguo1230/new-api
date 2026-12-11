@@ -37,8 +37,8 @@ export function AuthLayout(props: AuthLayoutProps) {
   const displayName = systemName || 'RainAI'
 
   return (
-    <div className='relative flex min-h-svh w-full flex-col justify-between overflow-x-clip'>
-      <RainFluidBackdrop variant='hero' />
+    <div className='rain-page-canvas relative isolate flex min-h-svh w-full flex-col justify-between overflow-x-clip'>
+      <RainFluidBackdrop variant='canvas' />
 
       {/* Top Bar: Mobile flat 2D brand mark + Language & Theme controls */}
       <header className='relative z-20 mx-auto flex w-full max-w-6xl items-center justify-between px-5 pt-5 sm:px-8 sm:pt-7'>

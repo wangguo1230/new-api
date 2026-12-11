@@ -21,7 +21,6 @@ import { useTranslation } from 'react-i18next'
 
 import { PublicLayout } from '@/components/layout'
 import { PageTransition } from '@/components/page-transition'
-import { RainFluidBackdrop } from '@/components/rain-fluid-backdrop'
 import { RainWechatBadge } from '@/components/rain-wechat-badge'
 
 import {
@@ -163,7 +162,6 @@ export function Pricing() {
   return (
     <PublicLayout showMainContainer={false}>
       <div className='relative'>
-        <RainFluidBackdrop variant='page' className='h-[680px]' />
         <PageTransition className='relative mx-auto w-full max-w-[1800px] px-3 pt-20 pb-12 sm:px-6 sm:pt-24 sm:pb-14 xl:px-8'>
           <header className='mx-auto mb-6 max-w-3xl pt-5 text-center sm:mb-12 sm:pt-8'>
             <div className='rain-gateway-pill mb-4 inline-flex items-center gap-2 rounded-full px-3.5 py-1 font-mono text-xs font-medium'>

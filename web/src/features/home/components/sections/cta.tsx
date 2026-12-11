@@ -37,7 +37,7 @@ export function CTA(props: CTAProps) {
   }
 
   return (
-    <section className='relative z-10 px-6 py-16 md:py-24'>
+    <section className='relative z-10 px-6 pt-10 pb-16 md:pt-14 md:pb-22'>
       <div className='mx-auto max-w-6xl'>
         <AnimateInView
           className='rain-glass-card relative overflow-hidden rounded-3xl px-6 py-16 text-center sm:px-12 md:py-20'

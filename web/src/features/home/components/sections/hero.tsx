@@ -23,7 +23,6 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
-import { RainFluidBackdrop } from '@/components/rain-fluid-backdrop'
 import { RainWechatBadge } from '@/components/rain-wechat-badge'
 import { Button } from '@/components/ui/button'
 import { useStatus } from '@/hooks/use-status'
@@ -121,12 +120,10 @@ export function Hero(props: HeroProps) {
   return (
     <section
       className={cn(
-        'relative z-10 overflow-hidden px-6 pt-28 pb-20 md:pt-36 md:pb-28 lg:pt-40 lg:pb-32',
+        'relative z-10 px-6 pt-28 pb-10 md:pt-36 md:pb-14 lg:pt-40 lg:pb-16',
         props.className
       )}
     >
-      <RainFluidBackdrop variant='hero' />
-
       <div className='mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-10'>
         {/* Left Column: Generous Whitespace, Brand Bar, Endpoint Copy & Clients */}
         <div className='flex flex-col items-start text-left lg:col-span-6'>

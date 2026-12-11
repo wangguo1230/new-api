@@ -50,9 +50,9 @@ export function HowItWorks() {
   ]
 
   return (
-    <section className='relative z-10 px-6 py-20 md:py-28'>
+    <section className='relative z-10 px-6 py-16 md:py-22'>
       <div className='mx-auto max-w-6xl'>
-        <AnimateInView className='mb-14 text-center md:mb-16'>
+        <AnimateInView className='mb-12 text-center md:mb-14'>
           <p className='mb-3 font-mono text-xs font-semibold tracking-widest text-[#2864e8] uppercase dark:text-[#30d3be]'>
             {t('How It Works')}
           </p>
@@ -62,16 +62,20 @@ export function HowItWorks() {
           <div aria-hidden='true' className='rain-brand-bar mx-auto mt-4' />
         </AnimateInView>
 
-        <div className='grid gap-6 md:grid-cols-3'>
+        <div className='relative grid gap-5 md:grid-cols-3 md:gap-6'>
+          <div
+            aria-hidden='true'
+            className='pointer-events-none absolute top-13 right-[16%] left-[16%] -z-10 hidden h-px bg-gradient-to-r from-transparent via-[#2864e8]/30 to-transparent md:block dark:via-[#30d3be]/35'
+          />
           {steps.map((step, i) => (
             <AnimateInView
               key={step.num}
-              delay={i * 150}
+              delay={i * 120}
               animation='fade-up'
               className='rain-glass-card rain-glass-hover relative flex flex-col items-start rounded-3xl p-7 text-left'
             >
               <div className='mb-5 flex w-full items-center justify-between'>
-                <div className='rain-glass-pill text-foreground flex size-12 items-center justify-center rounded-2xl'>
+                <div className='rain-glass-pill flex size-11 items-center justify-center rounded-2xl text-[#2864e8] dark:text-[#30d3be]'>
                   {step.icon}
                 </div>
                 <div className='rain-btn-fluid flex size-7 items-center justify-center rounded-full font-mono text-xs font-bold'>

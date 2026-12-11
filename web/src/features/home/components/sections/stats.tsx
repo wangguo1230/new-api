@@ -105,13 +105,13 @@ export function Stats(_props: StatsProps) {
   ]
 
   return (
-    <section className='relative z-10 px-6 py-6 md:py-10'>
+    <section className='relative z-10 px-6 pt-2 pb-14 md:pt-4 md:pb-20'>
       <div className='mx-auto max-w-6xl'>
         <div className='grid grid-cols-2 gap-4 md:grid-cols-4 md:gap-5'>
           {stats.map((s) => (
             <div
               key={s.label}
-              className='rain-glass-card flex flex-col items-start rounded-2xl p-6 text-left'
+              className='rain-glass-card rain-glass-hover flex flex-col items-start rounded-2xl p-6 text-left'
             >
               <span className='font-mono text-2xl font-extrabold tracking-tight md:text-3xl'>
                 <Counter end={s.end} suffix={s.suffix} decimals={s.decimals} />

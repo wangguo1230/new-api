@@ -22,7 +22,6 @@ import { useTranslation } from 'react-i18next'
 
 import { PublicLayout } from '@/components/layout'
 import { PageTransition } from '@/components/page-transition'
-import { RainFluidBackdrop } from '@/components/rain-fluid-backdrop'
 import { Skeleton } from '@/components/ui/skeleton'
 
 import {
@@ -92,7 +91,6 @@ export function Rankings() {
   return (
     <PublicLayout showMainContainer={false}>
       <div className='relative'>
-        <RainFluidBackdrop variant='page' className='h-[680px]' />
         <PageTransition className='relative mx-auto w-full max-w-[1280px] space-y-8 px-3 pt-20 pb-14 sm:px-6 sm:pt-24 sm:pb-16 xl:px-8'>
           <RankingsHero period={period} onPeriodChange={handlePeriodChange} />
           {rankingsBody}
