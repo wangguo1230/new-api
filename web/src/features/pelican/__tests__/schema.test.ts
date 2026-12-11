@@ -4,6 +4,7 @@ import {
   countTestedModels,
   latestResult,
   pelicanChannelSchema,
+  pelicanGroupSchema,
   pelicanResultSchema,
 } from '../schema'
 
@@ -22,9 +23,8 @@ describe('pelican schema', () => {
     const channel = pelicanChannelSchema.parse({
       id: 7,
       name: 'Primary',
-      pelican_enabled: true,
-      pelican_interval_minutes: 60,
-      pelican_next_at: 0,
+      status: 1,
+      removed: false,
       models: [
         {
           name: 'gpt-4o',
@@ -38,5 +38,24 @@ describe('pelican schema', () => {
     })
     expect(latestResult(channel.models[0])?.id).toBe(2)
     expect(countTestedModels(channel)).toBe(1)
+  })
+
+  it('treats a missing removed flag as false and keeps groups', () => {
+    const channel = pelicanChannelSchema.parse({
+      id: 1,
+      name: 'A',
+      status: 2,
+      models: [],
+    })
+    expect(channel.removed).toBe(false)
+
+    const group = pelicanGroupSchema.parse({
+      group: 'vip',
+      enabled: true,
+      interval_minutes: 30,
+      next_at: 0,
+      channels: [channel],
+    })
+    expect(group.channels[0].name).toBe('A')
   })
 })

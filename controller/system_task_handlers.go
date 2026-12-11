@@ -20,6 +20,7 @@ func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(channelTestHandler{})
 	service.RegisterSystemTaskHandler(pelicanTestHandler{})
 	service.RegisterSystemTaskHandler(channelBalanceHandler{})
+	service.RegisterSystemTaskHandler(channelReconcileHandler{})
 	service.RegisterSystemTaskHandler(modelUpdateHandler{})
 	service.RegisterSystemTaskHandler(midjourneyPollHandler{})
 	service.RegisterSystemTaskHandler(asyncTaskPollHandler{})
@@ -48,22 +49,22 @@ func (systemTaskCleanupHandler) Run(ctx context.Context, task *model.SystemTask,
 	finishSystemTaskHandler(task, runnerID, status, map[string]int64{"deleted_count": deleted}, err)
 }
 
-// pelicanTestHandler runs the pelican artwork test for channels whose display
-// switch is on and whose own period has elapsed. The per-type system task lock
-// keeps one run at a time across nodes; each channel also has a process lock so
-// a manual trigger and this pass never test the same channel at once.
+// pelicanTestHandler runs the pelican artwork test for user groups whose
+// schedule is on and whose own period has elapsed. The per-type system task lock
+// keeps one run at a time across nodes; each group also has a process lock so a
+// manual trigger and this pass never test the same group at once.
 type pelicanTestHandler struct{}
 
 func (pelicanTestHandler) Type() string { return model.SystemTaskTypePelicanTest }
 
-func (pelicanTestHandler) Enabled() bool { return model.HasPelicanEnabledChannels() }
+func (pelicanTestHandler) Enabled() bool { return model.HasPelicanEnabledGroups() }
 
 func (pelicanTestHandler) Interval() time.Duration { return time.Minute }
 
 func (pelicanTestHandler) NewPayload() any { return nil }
 
 func (pelicanTestHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
-	summary, err := runPelicanDueChannels(ctx, service.NewSystemTaskProgressReporter(task, runnerID))
+	summary, err := runPelicanDueGroups(ctx, service.NewSystemTaskProgressReporter(task, runnerID))
 	if err != nil {
 		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, summary, err)
 		return
@@ -140,6 +141,38 @@ func (channelBalanceHandler) Run(ctx context.Context, task *model.SystemTask, ru
 		return
 	}
 	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, summary, nil)
+}
+
+// channelReconcileHandler captures upstream usage snapshots for the channel
+// reconciliation view and then prunes snapshots past the retention window.
+type channelReconcileHandler struct{}
+
+func (channelReconcileHandler) Type() string { return model.SystemTaskTypeChannelReconcile }
+
+func (channelReconcileHandler) Enabled() bool { return true }
+
+func (channelReconcileHandler) Interval() time.Duration {
+	minutes := common.GetEnvOrDefault("CHANNEL_RECONCILE_SNAPSHOT_INTERVAL_MINUTES", 30)
+	if minutes < 1 {
+		minutes = 30
+	}
+	return time.Duration(minutes) * time.Minute
+}
+
+func (channelReconcileHandler) NewPayload() any { return nil }
+
+func (channelReconcileHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	result, err := service.CaptureChannelReconcileSnapshots(ctx)
+	if err == nil {
+		if _, cleanupErr := service.CleanupChannelReconcileSnapshots(400); cleanupErr != nil {
+			common.SysLog(common.LogText("channel reconcile snapshot cleanup failed: %v", cleanupErr))
+		}
+	}
+	status := model.SystemTaskStatusSucceeded
+	if err != nil {
+		status = model.SystemTaskStatusFailed
+	}
+	finishSystemTaskHandler(task, runnerID, status, result, err)
 }
 
 // modelUpdateHandler runs the scheduled upstream model update detection job.

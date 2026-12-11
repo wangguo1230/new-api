@@ -2,7 +2,11 @@ package model
 
 import (
 	"errors"
+	"strconv"
+	"strings"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 const (
@@ -16,11 +20,31 @@ const (
 	PelicanDefaultIntervalMinutes = 1440
 	PelicanMinIntervalMinutes     = 1
 	PelicanMaxIntervalMinutes     = 10080
+
+	PelicanNotifyConfigId = 1
 )
 
-// ErrPelicanChannelRunning reports a channel whose pelican test is already in
+// ErrPelicanGroupRunning reports a user group whose pelican test is already in
 // progress in this process.
-var ErrPelicanChannelRunning = errors.New("pelican test is already running for this channel")
+var ErrPelicanGroupRunning = errors.New("pelican test is already running for this group")
+
+// PelicanGroupConfig is the pelican test schedule of one user group. Channels
+// belong to the group through their group field, so a channel can be tested by
+// more than one group schedule.
+type PelicanGroupConfig struct {
+	Group           string `json:"group" gorm:"primaryKey;type:varchar(64)"`
+	Enabled         bool   `json:"enabled"`
+	IntervalMinutes int    `json:"interval_minutes" gorm:"default:1440"`
+	NextAt          int64  `json:"next_at" gorm:"bigint;default:0"`
+}
+
+// PelicanNotifyConfig stores which administrators are notified after a test
+// round, and through which channels. There is only one row (id = 1).
+type PelicanNotifyConfig struct {
+	Id          int    `json:"id" gorm:"primaryKey"`
+	AdminIds    string `json:"admin_ids" gorm:"type:text"`
+	NotifyTypes string `json:"notify_types" gorm:"type:text"`
+}
 
 // PelicanArtwork is one model answer to the pelican prompt for one channel.
 // Svg is never serialized to API clients directly; it is served by a separate
@@ -43,6 +67,23 @@ func NormalizePelicanInterval(minutes int) int {
 		return PelicanMaxIntervalMinutes
 	}
 	return minutes
+}
+
+// GetPelicanModels returns the models the administrator selected for the
+// pelican test on this channel.
+func (channel *Channel) GetPelicanModels() []string {
+	if channel.PelicanModels == "" {
+		return nil
+	}
+	models := strings.Split(channel.PelicanModels, ",")
+	result := make([]string, 0, len(models))
+	for _, name := range models {
+		name = strings.TrimSpace(name)
+		if name != "" {
+			result = append(result, name)
+		}
+	}
+	return result
 }
 
 // SavePelicanArtwork stores one result and keeps only the newest
@@ -99,53 +140,248 @@ func PelicanArtworkList(channelIds []int) ([]*PelicanArtwork, error) {
 	return artworks, nil
 }
 
-func GetPelicanEnabledChannels() ([]*Channel, error) {
-	var channels []*Channel
-	err := DB.Omit("key").Where("pelican_enabled = ?", true).Order("id desc").Find(&channels).Error
-	return channels, err
+func GetPelicanGroupConfigs() ([]*PelicanGroupConfig, error) {
+	var configs []*PelicanGroupConfig
+	err := DB.Order(commonGroupCol + " asc").Find(&configs).Error
+	return configs, err
 }
 
-func GetAllChannelsForPelican() ([]*Channel, error) {
-	var channels []*Channel
-	err := DB.Omit("key").Order("id desc").Find(&channels).Error
-	return channels, err
+func GetPelicanGroupConfig(group string) (*PelicanGroupConfig, error) {
+	config := &PelicanGroupConfig{}
+	if err := DB.First(config, commonGroupCol+" = ?", group).Error; err != nil {
+		return nil, err
+	}
+	return config, nil
 }
 
-func HasPelicanEnabledChannels() bool {
+// SavePelicanGroupConfig writes the schedule of a group. Turning it on runs the
+// first round right away; changing the period while it is on reschedules from
+// now. Turning it off clears the next run.
+func SavePelicanGroupConfig(group string, enabled bool, intervalMinutes int) error {
+	group = strings.TrimSpace(group)
+	if group == "" {
+		return errors.New("group is required")
+	}
+	intervalMinutes = NormalizePelicanInterval(intervalMinutes)
+	existing, err := GetPelicanGroupConfig(group)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	if !enabled {
+		return DB.Model(&PelicanGroupConfig{}).Where(commonGroupCol+" = ?", group).Updates(map[string]any{
+			"enabled":          false,
+			"interval_minutes": intervalMinutes,
+			"next_at":          0,
+		}).Error
+	}
+	now := time.Now().Unix()
+	if existing == nil {
+		return DB.Create(&PelicanGroupConfig{
+			Group:           group,
+			Enabled:         true,
+			IntervalMinutes: intervalMinutes,
+			NextAt:          now,
+		}).Error
+	}
+	nextAt := existing.NextAt
+	if !existing.Enabled || nextAt == 0 {
+		nextAt = now
+	} else if existing.IntervalMinutes != intervalMinutes {
+		nextAt = now + int64(intervalMinutes)*60
+	}
+	return DB.Model(&PelicanGroupConfig{}).Where(commonGroupCol+" = ?", group).Updates(map[string]any{
+		"enabled":          true,
+		"interval_minutes": intervalMinutes,
+		"next_at":          nextAt,
+	}).Error
+}
+
+func SetPelicanGroupNextRun(group string, nextAt int64) error {
+	return DB.Model(&PelicanGroupConfig{}).Where(commonGroupCol+" = ?", group).Update("next_at", nextAt).Error
+}
+
+func HasPelicanEnabledGroups() bool {
 	var count int64
-	if err := DB.Model(&Channel{}).Where("pelican_enabled = ?", true).Count(&count).Error; err != nil {
+	if err := DB.Model(&PelicanGroupConfig{}).Where("enabled = ?", true).Count(&count).Error; err != nil {
 		return false
 	}
 	return count > 0
 }
 
-func GetDuePelicanChannels(now int64) ([]*Channel, error) {
+func GetDuePelicanGroups(now int64) ([]*PelicanGroupConfig, error) {
+	var configs []*PelicanGroupConfig
+	err := DB.Where("enabled = ? AND (next_at = 0 OR next_at <= ?)", true, now).
+		Order(commonGroupCol + " asc").
+		Find(&configs).Error
+	return configs, err
+}
+
+func GetPelicanNotifyConfig() (*PelicanNotifyConfig, error) {
+	config := &PelicanNotifyConfig{Id: PelicanNotifyConfigId}
+	err := DB.First(config, "id = ?", PelicanNotifyConfigId).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return &PelicanNotifyConfig{Id: PelicanNotifyConfigId}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return config, nil
+}
+
+func SavePelicanNotifyConfig(adminIds []int, notifyTypes []string) error {
+	idStrings := make([]string, 0, len(adminIds))
+	for _, id := range adminIds {
+		if id > 0 {
+			idStrings = append(idStrings, strconv.Itoa(id))
+		}
+	}
+	config := &PelicanNotifyConfig{
+		Id:          PelicanNotifyConfigId,
+		AdminIds:    strings.Join(idStrings, ","),
+		NotifyTypes: strings.Join(notifyTypes, ","),
+	}
+	return DB.Save(config).Error
+}
+
+func ParsePelicanAdminIds(raw string) []int {
+	if raw == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	ids := make([]int, 0, len(parts))
+	for _, part := range parts {
+		id, err := strconv.Atoi(strings.TrimSpace(part))
+		if err == nil && id > 0 {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+func ParsePelicanNotifyTypes(raw string) []string {
+	if raw == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	types := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+	for _, part := range parts {
+		value := strings.TrimSpace(part)
+		if value == "" {
+			continue
+		}
+		if _, ok := seen[value]; ok {
+			continue
+		}
+		seen[value] = struct{}{}
+		types = append(types, value)
+	}
+	return types
+}
+
+func GetAllChannelsForPelican() ([]*Channel, error) {
 	var channels []*Channel
-	err := DB.Where("pelican_enabled = ? AND (pelican_next_at = 0 OR pelican_next_at <= ?)", true, now).
-		Order("id asc").
-		Find(&channels).Error
+	err := DB.Omit("key").Order("id asc").Find(&channels).Error
 	return channels, err
 }
 
-// UpdatePelicanConfig writes the display/schedule switch and the period. The
-// update uses a column map so disabling, which is the zero value, is written.
-func UpdatePelicanConfig(channelId int, enabled bool, intervalMinutes int) error {
-	intervalMinutes = NormalizePelicanInterval(intervalMinutes)
-	nextAt := int64(0)
-	if enabled {
-		nextAt = time.Now().Unix()
+// GetChannelsByGroupForPelican returns every channel that belongs to the given
+// group, including disabled ones so their old artwork can be shown as removed.
+func GetChannelsByGroupForPelican(group string) ([]*Channel, error) {
+	var channels []*Channel
+	err := DB.Omit("key").Where(commonGroupCol+" LIKE ?", "%"+group+"%").Order("id asc").Find(&channels).Error
+	if err != nil {
+		return nil, err
 	}
-	return DB.Model(&Channel{}).Where("id = ?", channelId).Updates(map[string]any{
-		"pelican_enabled":          enabled,
-		"pelican_interval_minutes": intervalMinutes,
-		"pelican_next_at":          nextAt,
-	}).Error
+	filtered := make([]*Channel, 0, len(channels))
+	for _, channel := range channels {
+		for _, name := range channel.GetGroups() {
+			if name == group {
+				filtered = append(filtered, channel)
+				break
+			}
+		}
+	}
+	return filtered, nil
 }
 
-func SetPelicanNextRun(channelId int, nextAt int64) error {
-	return DB.Model(&Channel{}).Where("id = ?", channelId).Update("pelican_next_at", nextAt).Error
+// PelicanGroupHasChannels reports whether any channel currently belongs to the
+// group, so the admin API can reject a mis-typed group name.
+func PelicanGroupHasChannels(group string) (bool, error) {
+	channels, err := GetAllChannelsForPelican()
+	if err != nil {
+		return false, err
+	}
+	for _, channel := range channels {
+		for _, name := range channel.GetGroups() {
+			if name == group {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 func DeletePelicanArtworksByChannel(channelId int) error {
 	return DB.Where("channel_id = ?", channelId).Delete(&PelicanArtwork{}).Error
+}
+
+// MigrateLegacyPelicanConfig converts the old per-channel switches to group
+// schedules once. Channels that had the test enabled keep testing and get the
+// whole model list selected.
+func MigrateLegacyPelicanConfig() error {
+	var legacyChannels []*Channel
+	if err := DB.Omit("key").Where("pelican_enabled = ?", true).Find(&legacyChannels).Error; err != nil {
+		return err
+	}
+	if len(legacyChannels) == 0 {
+		return nil
+	}
+	var groupCount int64
+	if err := DB.Model(&PelicanGroupConfig{}).Count(&groupCount).Error; err != nil {
+		return err
+	}
+	if groupCount > 0 {
+		// Group schedules already exist; only backfill the model selection.
+		for _, channel := range legacyChannels {
+			updates := map[string]any{"pelican_enabled": false}
+			if channel.PelicanModels == "" {
+				updates["pelican_models"] = channel.Models
+			}
+			if err := DB.Model(&Channel{}).Where("id = ?", channel.Id).Updates(updates).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	now := time.Now().Unix()
+	seen := make(map[string]struct{})
+	for _, channel := range legacyChannels {
+		updates := map[string]any{"pelican_enabled": false}
+		if channel.PelicanModels == "" {
+			updates["pelican_models"] = channel.Models
+		}
+		if err := DB.Model(&Channel{}).Where("id = ?", channel.Id).Updates(updates).Error; err != nil {
+			return err
+		}
+		for _, group := range channel.GetGroups() {
+			if group == "" {
+				continue
+			}
+			if _, ok := seen[group]; ok {
+				continue
+			}
+			seen[group] = struct{}{}
+			err := DB.Create(&PelicanGroupConfig{
+				Group:           group,
+				Enabled:         true,
+				IntervalMinutes: NormalizePelicanInterval(channel.PelicanIntervalMinutes),
+				NextAt:          now,
+			}).Error
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

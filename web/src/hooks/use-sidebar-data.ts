@@ -32,6 +32,7 @@ import {
   Palette,
   PlugZap,
   Radio,
+  Scale,
   ServerCog,
   Settings,
   ShieldCheck,
@@ -150,6 +151,12 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Channels'),
             url: '/channels',
             icon: Radio,
+          },
+          {
+            title: t('Channel reconciliation'),
+            url: '/dashboard/reconciliation',
+            icon: Scale,
+            requiredRole: ROLE.ADMIN,
           },
           {
             title: t('Pelican Test Settings'),

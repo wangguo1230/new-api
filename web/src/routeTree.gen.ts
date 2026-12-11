@@ -42,6 +42,7 @@ import { Route as AuthenticatedChatChatIdRouteImport } from './routes/_authentic
 import { Route as AuthenticatedDashboardIndexRouteImport } from './routes/_authenticated/dashboard/index'
 import { Route as AuthenticatedDashboardSectionRouteImport } from './routes/_authenticated/dashboard/$section'
 import { Route as AuthenticatedDashboardChannelStatusRouteImport } from './routes/_authenticated/dashboard/channel-status'
+import { Route as AuthenticatedDashboardReconciliationRouteImport } from './routes/_authenticated/dashboard/reconciliation'
 import { Route as AuthenticatedErrorsErrorRouteImport } from './routes/_authenticated/errors/$error'
 import { Route as AuthenticatedKeysIndexRouteImport } from './routes/_authenticated/keys/index'
 import { Route as AuthenticatedModelsIndexRouteImport } from './routes/_authenticated/models/index'
@@ -246,6 +247,12 @@ const AuthenticatedDashboardChannelStatusRoute =
   AuthenticatedDashboardChannelStatusRouteImport.update({
     id: '/dashboard/channel-status',
     path: '/dashboard/channel-status',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedDashboardReconciliationRoute =
+  AuthenticatedDashboardReconciliationRouteImport.update({
+    id: '/dashboard/reconciliation',
+    path: '/dashboard/reconciliation',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedErrorsErrorRoute =
@@ -492,6 +499,7 @@ export interface FileRoutesByFullPath {
   '/chat/$chatId': typeof AuthenticatedChatChatIdRoute
   '/dashboard/$section': typeof AuthenticatedDashboardSectionRoute
   '/dashboard/channel-status': typeof AuthenticatedDashboardChannelStatusRoute
+  '/dashboard/reconciliation': typeof AuthenticatedDashboardReconciliationRoute
   '/errors/$error': typeof AuthenticatedErrorsErrorRoute
   '/models/$section': typeof AuthenticatedModelsSectionRoute
   '/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
@@ -560,6 +568,7 @@ export interface FileRoutesByTo {
   '/chat/$chatId': typeof AuthenticatedChatChatIdRoute
   '/dashboard/$section': typeof AuthenticatedDashboardSectionRoute
   '/dashboard/channel-status': typeof AuthenticatedDashboardChannelStatusRoute
+  '/dashboard/reconciliation': typeof AuthenticatedDashboardReconciliationRoute
   '/errors/$error': typeof AuthenticatedErrorsErrorRoute
   '/models/$section': typeof AuthenticatedModelsSectionRoute
   '/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
@@ -632,6 +641,7 @@ export interface FileRoutesById {
   '/_authenticated/chat/$chatId': typeof AuthenticatedChatChatIdRoute
   '/_authenticated/dashboard/$section': typeof AuthenticatedDashboardSectionRoute
   '/_authenticated/dashboard/channel-status': typeof AuthenticatedDashboardChannelStatusRoute
+  '/_authenticated/dashboard/reconciliation': typeof AuthenticatedDashboardReconciliationRoute
   '/_authenticated/errors/$error': typeof AuthenticatedErrorsErrorRoute
   '/_authenticated/models/$section': typeof AuthenticatedModelsSectionRoute
   '/_authenticated/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
@@ -703,6 +713,7 @@ export interface FileRouteTypes {
     | '/chat/$chatId'
     | '/dashboard/$section'
     | '/dashboard/channel-status'
+    | '/dashboard/reconciliation'
     | '/errors/$error'
     | '/models/$section'
     | '/usage-logs/$section'
@@ -771,6 +782,7 @@ export interface FileRouteTypes {
     | '/chat/$chatId'
     | '/dashboard/$section'
     | '/dashboard/channel-status'
+    | '/dashboard/reconciliation'
     | '/errors/$error'
     | '/models/$section'
     | '/usage-logs/$section'
@@ -842,6 +854,7 @@ export interface FileRouteTypes {
     | '/_authenticated/chat/$chatId'
     | '/_authenticated/dashboard/$section'
     | '/_authenticated/dashboard/channel-status'
+    | '/_authenticated/dashboard/reconciliation'
     | '/_authenticated/errors/$error'
     | '/_authenticated/models/$section'
     | '/_authenticated/usage-logs/$section'
@@ -1133,6 +1146,13 @@ declare module '@tanstack/react-router' {
       path: '/dashboard/channel-status'
       fullPath: '/dashboard/channel-status'
       preLoaderRoute: typeof AuthenticatedDashboardChannelStatusRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/dashboard/reconciliation': {
+      id: '/_authenticated/dashboard/reconciliation'
+      path: '/dashboard/reconciliation'
+      fullPath: '/dashboard/reconciliation'
+      preLoaderRoute: typeof AuthenticatedDashboardReconciliationRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/errors/$error': {
@@ -1487,6 +1507,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedChatChatIdRoute: typeof AuthenticatedChatChatIdRoute
   AuthenticatedDashboardSectionRoute: typeof AuthenticatedDashboardSectionRoute
   AuthenticatedDashboardChannelStatusRoute: typeof AuthenticatedDashboardChannelStatusRoute
+  AuthenticatedDashboardReconciliationRoute: typeof AuthenticatedDashboardReconciliationRoute
   AuthenticatedErrorsErrorRoute: typeof AuthenticatedErrorsErrorRoute
   AuthenticatedModelsSectionRoute: typeof AuthenticatedModelsSectionRoute
   AuthenticatedUsageLogsSectionRoute: typeof AuthenticatedUsageLogsSectionRoute
@@ -1519,6 +1540,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedDashboardSectionRoute: AuthenticatedDashboardSectionRoute,
   AuthenticatedDashboardChannelStatusRoute:
     AuthenticatedDashboardChannelStatusRoute,
+  AuthenticatedDashboardReconciliationRoute:
+    AuthenticatedDashboardReconciliationRoute,
   AuthenticatedErrorsErrorRoute: AuthenticatedErrorsErrorRoute,
   AuthenticatedModelsSectionRoute: AuthenticatedModelsSectionRoute,
   AuthenticatedUsageLogsSectionRoute: AuthenticatedUsageLogsSectionRoute,

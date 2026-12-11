@@ -131,6 +131,7 @@ var channelNonSensitiveFields = map[string]struct{}{
 	"pelican_enabled":          {},
 	"pelican_interval_minutes": {},
 	"pelican_next_at":          {},
+	"pelican_models":           {},
 	"model_mapping":            {},
 	"status_code_mapping":      {},
 	"priority":                 {},

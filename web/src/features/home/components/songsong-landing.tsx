@@ -139,7 +139,10 @@ export function SongsongLanding(props: SongsongLandingProps) {
             className='ss-hero-media'
             style={reduceMotion ? undefined : { y: imageY, scale: imageScale }}
           >
+            {/* 临时测试：先隐藏原大图，改用本地松林 SVG
             <img src={HERO_IMAGE} alt='' fetchPriority='high' />
+            */}
+            <img src='/songsong-pine-hero.svg' alt='' fetchPriority='high' />
           </motion.div>
           <div className='ss-hero-shade' aria-hidden='true' />
           <div className='ss-timeline' aria-hidden='true'>

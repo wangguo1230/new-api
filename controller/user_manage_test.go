@@ -698,6 +698,28 @@ func TestUpdateUserSettingKeepsWhatTheRequestLeavesOut(t *testing.T) {
 			want:        kept(dto.UserSetting{NotifyType: dto.NotifyTypeEmail, QuotaWarningEnabled: &on, ChannelNotifyEnabled: &on, UpstreamModelUpdateNotifyEnabled: true}),
 		},
 		{
+			name:        "telegram channel stores its bot token and chat ID",
+			role:        common.RoleCommonUser,
+			body:        `{"notify_type":"telegram","telegram_bot_token":"123456:ABC-DEF","telegram_chat_id":"-1001234567890"}`,
+			wantSuccess: true,
+			want: kept(dto.UserSetting{
+				NotifyType: dto.NotifyTypeTelegram, TelegramBotToken: "123456:ABC-DEF", TelegramChatId: "-1001234567890",
+				QuotaWarningEnabled: &off, ChannelNotifyEnabled: &on, UpstreamModelUpdateNotifyEnabled: true,
+			}),
+		},
+		{
+			name: "telegram token without bot id is rejected",
+			role: common.RoleCommonUser,
+			body: `{"notify_type":"telegram","telegram_bot_token":"not-a-token","telegram_chat_id":"123456789"}`,
+			want: stored,
+		},
+		{
+			name: "telegram chat id with whitespace is rejected",
+			role: common.RoleCommonUser,
+			body: `{"notify_type":"telegram","telegram_bot_token":"123456:ABC-DEF","telegram_chat_id":"123 456"}`,
+			want: stored,
+		},
+		{
 			name: "negative threshold",
 			role: common.RoleCommonUser,
 			body: `{"notify_type":"email","quota_warning_threshold":-1}`,

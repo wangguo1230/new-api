@@ -752,6 +752,57 @@ func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelNa
 	return stat, nil
 }
 
+// SumUsedQuotaByChannelRange returns the consume quota per channel for the
+// inclusive time range. A single query covers all channels so that channel
+// reconciliation does not fan out into per-channel queries.
+func SumUsedQuotaByChannelRange(startTime, endTime int64) (map[int]int64, error) {
+	result := make(map[int]int64)
+	var rows []struct {
+		ChannelId int
+		Quota     int64
+	}
+	err := LOG_DB.Table("logs").
+		Select("channel_id, COALESCE(sum(quota), 0) AS quota").
+		Where("type = ? AND created_at >= ? AND created_at <= ?", LogTypeConsume, startTime, endTime).
+		Group("channel_id").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		result[row.ChannelId] = row.Quota
+	}
+	return result, nil
+}
+
+// SumUsedQuotaByChannelHourly returns consume quota grouped into hour buckets
+// (epoch hour) for one channel. Callers convert the bucket back to a local date.
+func SumUsedQuotaByChannelHourly(channelId int, startTime, endTime int64) (map[int64]int64, error) {
+	bucketExpression := "created_at / 3600"
+	if common.UsingLogDatabase(common.DatabaseTypeMySQL) {
+		bucketExpression = "CAST(FLOOR(created_at / 3600) AS SIGNED)"
+	} else if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
+		bucketExpression = "intDiv(created_at, 3600)"
+	}
+	result := make(map[int64]int64)
+	var rows []struct {
+		Bucket int64
+		Quota  int64
+	}
+	err := LOG_DB.Table("logs").
+		Select(bucketExpression+" AS bucket, COALESCE(sum(quota), 0) AS quota").
+		Where("type = ? AND channel_id = ? AND created_at >= ? AND created_at <= ?", LogTypeConsume, channelId, startTime, endTime).
+		Group("bucket").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		result[row.Bucket] = row.Quota
+	}
+	return result, nil
+}
+
 func SumUsedToken(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string) (token int) {
 	tx := LOG_DB.Table("logs").Select("COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0)")
 	if username != "" {

@@ -56,10 +56,14 @@ func registerChannelRoutes(apiRouter *gin.RouterGroup) {
 
 var channelPermissionRoutes = []permissionRoute{
 	{method: http.MethodGet, path: "/pelican", permission: authz.ChannelRead, handler: controller.GetPelicanConfig},
-	{method: http.MethodPut, path: "/pelican/:id", permission: authz.ChannelWrite, handler: controller.UpdatePelicanConfig},
-	{method: http.MethodPost, path: "/pelican/:id/run", permission: authz.ChannelOperate, handler: controller.RunPelicanChannelNow},
+	{method: http.MethodPut, path: "/pelican/group", permission: authz.ChannelWrite, handler: controller.UpdatePelicanGroupConfig},
+	{method: http.MethodPost, path: "/pelican/group/run", permission: authz.ChannelOperate, handler: controller.RunPelicanGroupNow},
+	{method: http.MethodPut, path: "/pelican/notify", permission: authz.ChannelWrite, handler: controller.UpdatePelicanNotifyConfig},
 	{method: http.MethodGet, path: "/priority/order", permission: authz.ChannelRead, handler: controller.GetChannelPriorityOrder},
 	{method: http.MethodPost, path: "/priority/reorder", permission: authz.ChannelWrite, handler: controller.ReorderChannelPriority},
+	{method: http.MethodGet, path: "/reconciliation/overview", permission: authz.ChannelRead, handler: controller.GetReconcileOverview},
+	{method: http.MethodGet, path: "/reconciliation/detail", permission: authz.ChannelRead, handler: controller.GetReconcileDetail},
+	{method: http.MethodPost, path: "/reconciliation/snapshot", permission: authz.ChannelOperate, handler: controller.CaptureReconcileSnapshots},
 	{method: http.MethodGet, path: "/", permission: authz.ChannelRead, handler: controller.GetAllChannels},
 	{method: http.MethodGet, path: "/search", permission: authz.ChannelRead, handler: controller.SearchChannels},
 	{method: http.MethodGet, path: "/models", permission: authz.ChannelRead, handler: controller.ChannelListModels},

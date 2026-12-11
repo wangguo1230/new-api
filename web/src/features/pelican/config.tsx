@@ -1,195 +1,398 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bird, Play, RefreshCw, Save } from 'lucide-react'
+import { BellRing, Bird, Play, Save } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
 import { Button } from '@/components/ui/button'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
 import {
   PELICAN_DEFAULT_INTERVAL,
+  PELICAN_INTERVAL_PRESETS,
   PELICAN_MAX_INTERVAL,
   PELICAN_MIN_INTERVAL,
-  pelicanListResponseSchema,
-  type PelicanChannel,
+  PELICAN_NOTIFY_TYPES,
+  pelicanConfigResponseSchema,
+  type PelicanConfig,
+  type PelicanConfigChannel,
+  type PelicanConfigGroup,
+  type PelicanNotifyType,
 } from './schema'
 
-async function fetchPelicanConfig(signal?: AbortSignal) {
+const NOTIFY_TYPE_LABELS: Record<PelicanNotifyType, string> = {
+  email: 'Email',
+  webhook: 'Webhook',
+  bark: 'Bark',
+  gotify: 'Gotify',
+  telegram: 'Telegram',
+}
+
+// Mirrors common.ChannelStatusEnabled. Disabled channels are skipped by the
+// test and marked as excluded on the artwork page.
+const CHANNEL_STATUS_ENABLED = 1
+
+async function fetchPelicanConfig(signal?: AbortSignal): Promise<PelicanConfig> {
   const result = await api.get('/api/channel/pelican', { signal })
-  return pelicanListResponseSchema.parse(requireServerSuccess(result.data)).data
+  const data = pelicanConfigResponseSchema.parse(
+    requireServerSuccess(result.data)
+  ).data
+  return data
 }
 
-async function savePelicanConfig(
-  channelId: number,
-  enabled: boolean,
-  intervalMinutes: number
-) {
-  await api.put(`/api/channel/pelican/${channelId}`, {
-    pelican_enabled: enabled,
-    pelican_interval_minutes: intervalMinutes,
-  })
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message
+  return String(error)
 }
 
-async function runPelicanTest(channelId: number) {
-  await api.post(`/api/channel/pelican/${channelId}/run`)
-}
-
-function lastTestedAt(channel: PelicanChannel): number {
-  let latest = 0
-  for (const model of channel.models) {
-    for (const result of model.results) {
-      if (result.created_at > latest) latest = result.created_at
-    }
-  }
-  return latest
-}
-
-function ChannelRow(props: { channel: PelicanChannel }) {
-  const { t, i18n } = useTranslation()
-  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language) ?? 'en'
-  const queryClient = useQueryClient()
-  const [enabled, setEnabled] = useState(props.channel.pelican_enabled)
-  const [interval, setIntervalMinutes] = useState(
-    props.channel.pelican_interval_minutes || PELICAN_DEFAULT_INTERVAL
+function ChannelLine({ channel }: { channel: PelicanConfigChannel }) {
+  const { t } = useTranslation()
+  const enabled = channel.status === CHANNEL_STATUS_ENABLED
+  const selected = channel.pelican_models.length
+  return (
+    <div className='flex items-center justify-between gap-3 rounded-lg border border-slate-200/70 px-3 py-2 dark:border-white/10'>
+      <div className='min-w-0'>
+        <p className='truncate text-sm font-medium'>
+          {channel.name}{' '}
+          <span className='text-muted-foreground font-mono text-[10px]'>
+            #{channel.id}
+          </span>
+        </p>
+        <p className='text-muted-foreground text-xs'>
+          {enabled
+            ? selected > 0
+              ? t('{{selected}} of {{total}} models selected', {
+                  selected,
+                  total: channel.models.length,
+                })
+              : t('No models selected for the test')
+            : t('Disabled')}
+        </p>
+      </div>
+      {!enabled && (
+        <span className='shrink-0 rounded-md border border-rose-500/70 px-2 py-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400'>
+          {t('Excluded')}
+        </span>
+      )}
+    </div>
   )
+}
+
+function GroupCard({
+  group,
+  onChanged,
+}: {
+  group: PelicanConfigGroup
+  onChanged: () => void
+}) {
+  const { t } = useTranslation()
+  const [enabled, setEnabled] = useState(group.enabled)
+  const [intervalMinutes, setIntervalMinutes] = useState(group.interval_minutes)
 
   useEffect(() => {
-    setEnabled(props.channel.pelican_enabled)
-    setIntervalMinutes(
-      props.channel.pelican_interval_minutes || PELICAN_DEFAULT_INTERVAL
-    )
-  }, [props.channel.pelican_enabled, props.channel.pelican_interval_minutes])
+    setEnabled(group.enabled)
+    setIntervalMinutes(group.interval_minutes)
+  }, [group.enabled, group.interval_minutes])
+
+  const intervalValid =
+    Number.isFinite(intervalMinutes) &&
+    intervalMinutes >= PELICAN_MIN_INTERVAL &&
+    intervalMinutes <= PELICAN_MAX_INTERVAL
+  const dirty =
+    enabled !== group.enabled || intervalMinutes !== group.interval_minutes
+  const testableChannels = group.channels.filter(
+    (channel) =>
+      channel.status === CHANNEL_STATUS_ENABLED &&
+      channel.pelican_models.length > 0
+  )
 
   const saveMutation = useMutation({
-    mutationFn: () => savePelicanConfig(props.channel.id, enabled, interval),
+    mutationFn: async () => {
+      const result = await api.put('/api/channel/pelican/group', {
+        group: group.group,
+        enabled,
+        interval_minutes: intervalMinutes,
+      })
+      requireServerSuccess(result.data)
+    },
     onSuccess: () => {
       toast.success(t('Settings saved'))
-      void queryClient.invalidateQueries({ queryKey: ['pelican-config'] })
-      void queryClient.invalidateQueries({ queryKey: ['pelican-channels'] })
+      onChanged()
     },
-    onError: () => toast.error(t('Settings could not be saved')),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 
   const runMutation = useMutation({
-    mutationFn: () => runPelicanTest(props.channel.id),
-    onSuccess: () => {
-      toast.success(t('Test started'))
-      window.setTimeout(() => {
-        void queryClient.invalidateQueries({ queryKey: ['pelican-config'] })
-        void queryClient.invalidateQueries({ queryKey: ['pelican-channels'] })
-      }, 3000)
+    mutationFn: async () => {
+      const result = await api.post('/api/channel/pelican/group/run', {
+        group: group.group,
+      })
+      requireServerSuccess(result.data)
     },
-    onError: () => toast.error(t('Test could not start')),
+    onSuccess: () => toast.success(t('Test started')),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 
-  const testedAt = lastTestedAt(props.channel)
-  const intervalValid =
-    interval >= PELICAN_MIN_INTERVAL && interval <= PELICAN_MAX_INTERVAL
-  const dirty =
-    enabled !== props.channel.pelican_enabled ||
-    interval !== (props.channel.pelican_interval_minutes || PELICAN_DEFAULT_INTERVAL)
+  return (
+    <Card className='overflow-hidden'>
+      <CardHeader className='flex flex-row flex-wrap items-start justify-between gap-3 space-y-0'>
+        <div className='min-w-0'>
+          <CardTitle className='flex items-center gap-2 text-base'>
+            <span className='truncate'>{group.group}</span>
+            <span className='text-muted-foreground text-xs font-normal'>
+              {t('{{count}} channels', { count: group.channels.length })}
+            </span>
+          </CardTitle>
+          <CardDescription>
+            {t(
+              'Each channel in this group tests the models selected in its channel form.'
+            )}
+          </CardDescription>
+        </div>
+        <div className='flex items-center gap-2'>
+          <span className='text-muted-foreground text-xs'>
+            {enabled ? t('On') : t('Off')}
+          </span>
+          <Switch
+            checked={enabled}
+            onCheckedChange={(checked) => setEnabled(checked)}
+            aria-label={t('Turn the test on for {{group}}', {
+              group: group.group,
+            })}
+          />
+        </div>
+      </CardHeader>
+      <CardContent className='space-y-4'>
+        <div>
+          <p className='mb-2 text-xs font-medium'>{t('Test interval')}</p>
+          <div className='flex flex-wrap items-center gap-2'>
+            {PELICAN_INTERVAL_PRESETS.map((minutes) => (
+              <Button
+                key={minutes}
+                type='button'
+                size='sm'
+                variant={
+                  intervalMinutes === minutes ? 'default' : 'outline'
+                }
+                onClick={() => setIntervalMinutes(minutes)}
+              >
+                {t('{{minutes}} min', { minutes })}
+              </Button>
+            ))}
+            <div className='flex items-center gap-1.5'>
+              <Input
+                type='number'
+                inputMode='numeric'
+                min={PELICAN_MIN_INTERVAL}
+                max={PELICAN_MAX_INTERVAL}
+                value={String(intervalMinutes)}
+                aria-label={t('Custom interval in minutes')}
+                className={cn(
+                  'h-8 w-24 tabular-nums',
+                  !intervalValid && 'border-destructive'
+                )}
+                onChange={(event) =>
+                  setIntervalMinutes(Number(event.target.value))
+                }
+              />
+              <span className='text-muted-foreground text-xs'>
+                {t('Custom')}
+              </span>
+            </div>
+          </div>
+        </div>
+        <div className='flex flex-wrap items-center gap-2'>
+          <Button
+            size='sm'
+            onClick={() => saveMutation.mutate()}
+            disabled={!intervalValid || !dirty || saveMutation.isPending}
+          >
+            <Save aria-hidden className='size-4' />
+            {t('Save')}
+          </Button>
+          <Button
+            size='sm'
+            variant='outline'
+            onClick={() => runMutation.mutate()}
+            disabled={
+              !group.enabled ||
+              testableChannels.length === 0 ||
+              runMutation.isPending
+            }
+          >
+            <Play aria-hidden className='size-4' />
+            {t('Run now')}
+          </Button>
+          {!group.enabled && (
+            <span className='text-muted-foreground text-xs'>
+              {t('Turn the group on before running a test.')}
+            </span>
+          )}
+        </div>
+        <div className='space-y-2'>
+          <p className='text-xs font-medium'>{t('Channels')}</p>
+          {group.channels.length === 0 ? (
+            <p className='text-muted-foreground rounded-lg border border-dashed border-slate-300/70 px-3 py-4 text-center text-xs dark:border-white/10'>
+              {t('No channel belongs to this group yet.')}
+            </p>
+          ) : (
+            group.channels.map((channel) => (
+              <ChannelLine key={channel.id} channel={channel} />
+            ))
+          )}
+          <p className='text-muted-foreground text-xs'>
+            {t(
+              "Open a channel's edit form to choose the models it tests for Pelican."
+            )}
+          </p>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+function NotifyCard({
+  config,
+  onChanged,
+}: {
+  config: PelicanConfig
+  onChanged: () => void
+}) {
+  const { t } = useTranslation()
+  const [adminIds, setAdminIds] = useState<number[]>(config.notify.admin_ids)
+  const [notifyTypes, setNotifyTypes] = useState<string[]>(
+    config.notify.notify_types
+  )
+
+  useEffect(() => {
+    setAdminIds(config.notify.admin_ids)
+    setNotifyTypes(config.notify.notify_types)
+  }, [config.notify.admin_ids, config.notify.notify_types])
+
+  const toggleAdmin = (id: number, checked: boolean) => {
+    setAdminIds((current) =>
+      checked ? [...current, id] : current.filter((item) => item !== id)
+    )
+  }
+
+  const toggleNotifyType = (notifyType: string) => {
+    setNotifyTypes((current) =>
+      current.includes(notifyType)
+        ? current.filter((item) => item !== notifyType)
+        : [...current, notifyType]
+    )
+  }
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const result = await api.put('/api/channel/pelican/notify', {
+        admin_ids: adminIds,
+        notify_types: notifyTypes,
+      })
+      requireServerSuccess(result.data)
+    },
+    onSuccess: () => {
+      toast.success(t('Notification settings saved'))
+      onChanged()
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  })
 
   return (
-    <article
-      className={cn(
-        'grid items-center gap-4 rounded-xl border bg-white/85 p-4 transition sm:grid-cols-[minmax(0,1fr)_auto_auto_auto] lg:grid-cols-[minmax(0,1.4fr)_auto_auto_auto_auto] dark:bg-slate-900/70',
-        enabled
-          ? 'border-amber-700/25 dark:border-amber-400/20'
-          : 'border-slate-200/80 dark:border-white/10'
-      )}
-    >
-      <div className='min-w-0'>
-        <div className='flex items-center gap-2'>
-          <h2 className='truncate text-sm font-semibold'>{props.channel.name}</h2>
-          <span className='text-muted-foreground font-mono text-[11px]'>
-            #{props.channel.id}
-          </span>
+    <Card>
+      <CardHeader>
+        <CardTitle className='flex items-center gap-2 text-base'>
+          <BellRing aria-hidden className='size-4' />
+          {t('Completion notifications')}
+        </CardTitle>
+        <CardDescription>
+          {t(
+            'After each round, the chosen administrators receive a notice with the time and group, asking them to review.'
+          )}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className='space-y-5'>
+        <div>
+          <p className='mb-2 text-xs font-medium'>
+            {t('Notification administrators')}
+          </p>
+          {config.admins.length === 0 ? (
+            <p className='text-muted-foreground text-xs'>
+              {t('No administrator account is available.')}
+            </p>
+          ) : (
+            <div className='grid gap-2 sm:grid-cols-2'>
+              {config.admins.map((admin) => (
+                <Label
+                  key={admin.id}
+                  className='flex items-center gap-2 rounded-lg border border-slate-200/70 px-3 py-2 font-normal dark:border-white/10'
+                >
+                  <Checkbox
+                    checked={adminIds.includes(admin.id)}
+                    onCheckedChange={(checked) =>
+                      toggleAdmin(admin.id, checked === true)
+                    }
+                  />
+                  <span className='truncate'>
+                    {admin.display_name || admin.username}
+                    <span className='text-muted-foreground ml-1.5 text-xs'>
+                      @{admin.username}
+                    </span>
+                  </span>
+                </Label>
+              ))}
+            </div>
+          )}
         </div>
-        <p className='text-muted-foreground mt-1 text-xs'>
-          {t('{{count}} models', { count: props.channel.models.length })}
-          {' · '}
-          {testedAt > 0
-            ? t('Last tested {{time}}', {
-                time: new Intl.DateTimeFormat(locale, {
-                  month: 'short',
-                  day: 'numeric',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                }).format(new Date(testedAt * 1000)),
-              })
-            : t('Never tested')}
-        </p>
-      </div>
-
-      <div className='flex items-center gap-2'>
-        <Switch
-          id={`pelican-enabled-${props.channel.id}`}
-          checked={enabled}
-          onCheckedChange={(value) => setEnabled(Boolean(value))}
-        />
-        <Label
-          htmlFor={`pelican-enabled-${props.channel.id}`}
-          className='cursor-pointer text-xs font-medium whitespace-nowrap'
+        <div>
+          <p className='mb-2 text-xs font-medium'>{t('Notify through')}</p>
+          <div className='flex flex-wrap gap-2'>
+            {PELICAN_NOTIFY_TYPES.map((notifyType) => (
+              <Button
+                key={notifyType}
+                type='button'
+                size='sm'
+                variant={
+                  notifyTypes.includes(notifyType) ? 'default' : 'outline'
+                }
+                onClick={() => toggleNotifyType(notifyType)}
+              >
+                {t(NOTIFY_TYPE_LABELS[notifyType])}
+              </Button>
+            ))}
+          </div>
+        </div>
+        <Button
+          size='sm'
+          onClick={() => saveMutation.mutate()}
+          disabled={saveMutation.isPending}
         >
-          {t('Show & test')}
-        </Label>
-      </div>
-
-      <div className='flex items-center gap-2'>
-        <Input
-          aria-label={t('Test interval in minutes')}
-          className='w-24'
-          type='number'
-          min={PELICAN_MIN_INTERVAL}
-          max={PELICAN_MAX_INTERVAL}
-          value={Number.isFinite(interval) ? interval : ''}
-          onChange={(event) => setIntervalMinutes(Number(event.target.value))}
-          aria-invalid={!intervalValid}
-        />
-        <span className='text-muted-foreground text-xs whitespace-nowrap'>
-          {t('minutes')}
-        </span>
-      </div>
-
-      <Button
-        variant='outline'
-        size='sm'
-        disabled={!props.channel.pelican_enabled || runMutation.isPending}
-        onClick={() => runMutation.mutate()}
-        title={t('Run one test now')}
-      >
-        {runMutation.isPending ? (
-          <RefreshCw aria-hidden className='size-4 animate-spin' />
-        ) : (
-          <Play aria-hidden className='size-4' />
-        )}
-        {t('Run now')}
-      </Button>
-
-      <Button
-        size='sm'
-        disabled={!dirty || !intervalValid || saveMutation.isPending}
-        onClick={() => saveMutation.mutate()}
-      >
-        <Save aria-hidden className='size-4' />
-        {t('Save')}
-      </Button>
-    </article>
+          <Save aria-hidden className='size-4' />
+          {t('Save notifications')}
+        </Button>
+      </CardContent>
+    </Card>
   )
 }
 
 export function PelicanConfigPage() {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const query = useQuery({
     queryKey: ['pelican-config'],
     queryFn: ({ signal }) => fetchPelicanConfig(signal),
@@ -197,81 +400,81 @@ export function PelicanConfigPage() {
     meta: { errorToast: false },
   })
 
-  const enabledCount = query.data?.filter((channel) => channel.pelican_enabled).length ?? 0
+  const onChanged = () => {
+    void queryClient.invalidateQueries({ queryKey: ['pelican-config'] })
+    void queryClient.invalidateQueries({ queryKey: ['pelican-groups'] })
+  }
 
-  let content
   if (query.isPending) {
-    content = <LoadingState message={t('Loading channels...')} />
-  } else if (query.isError) {
-    content = (
+    return <LoadingState message={t('Loading settings...')} />
+  }
+  if (query.isError) {
+    return (
       <ErrorState
-        title={t('Could not load channel settings')}
+        title={t('Could not load the Pelican test settings')}
         onRetry={() => void query.refetch()}
       />
     )
-  } else if (query.data.length === 0) {
-    content = (
-      <EmptyState
-        icon={Bird}
-        title={t('No channels yet')}
-        description={t('Create a channel first, then enable Pelican Test here.')}
-      />
-    )
-  } else {
-    content = (
-      <div className='flex flex-col gap-3'>
-        {query.data.map((channel) => (
-          <ChannelRow key={channel.id} channel={channel} />
-        ))}
-      </div>
-    )
   }
 
+  const enabledGroups = query.data.groups.filter((group) => group.enabled)
+  const adminCount = query.data.admins.length
+
   return (
-    <div className='mx-auto w-full max-w-[1200px] py-6 sm:py-8'>
-      <header className='mb-6 flex flex-col gap-4 border-b border-amber-900/10 pb-5 sm:flex-row sm:items-end sm:justify-between dark:border-white/10'>
+    <div className='mx-auto w-full max-w-5xl py-6 sm:py-8'>
+      <header className='mb-8 flex items-start gap-3 border-b border-amber-900/10 pb-6 dark:border-white/10'>
+        <span className='flex size-11 shrink-0 items-center justify-center rounded-xl bg-amber-600/10 text-amber-700 dark:text-amber-400'>
+          <Bird aria-hidden className='size-6' />
+        </span>
         <div>
-          <p className='text-[11px] font-semibold tracking-[0.3em] text-amber-700/80 uppercase dark:text-amber-400/80'>
-            {t('Model atelier')}
-          </p>
-          <h1 className='font-serif mt-2 text-2xl font-semibold tracking-tight sm:text-3xl'>
+          <h1 className='text-2xl font-semibold tracking-tight'>
             {t('Pelican Test Settings')}
           </h1>
-          <p className='text-muted-foreground mt-2 max-w-2xl text-sm leading-relaxed'>
-            {t('Turn a channel on to show its models on the Pelican Test page and test them on a schedule. Off by default; every run calls each text model of the channel and may incur upstream usage.')}
+          <p className='text-muted-foreground mt-1 max-w-2xl text-sm leading-relaxed'>
+            {t(
+              'Choose which groups run the Pelican artwork test, how often they run, and who is told when a round finishes.'
+            )}
+          </p>
+          <p className='text-muted-foreground mt-1 text-xs'>
+            {enabledGroups.length > 0
+              ? t('{{count}} groups are running the test', {
+                  count: enabledGroups.length,
+                })
+              : t('The test is off for every group.')}
+            {' · '}
+            {t('{{count}} notification administrators available', {
+              count: adminCount,
+            })}
           </p>
         </div>
-        <Button
-          variant='outline'
-          size='sm'
-          onClick={() => void query.refetch()}
-          disabled={query.isFetching}
-          className='self-start sm:self-auto'
-        >
-          <RefreshCw
-            aria-hidden
-            className={cn('size-4', query.isFetching && 'animate-spin')}
-          />
-          {t('Refresh')}
-        </Button>
       </header>
 
-      <div className='mb-5 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-amber-700/20 bg-amber-50/60 px-4 py-3 text-xs text-amber-900 dark:border-amber-400/20 dark:bg-amber-400/5 dark:text-amber-200'>
-        <span className='inline-flex items-center gap-1.5 font-medium'>
-          <Bird aria-hidden className='size-3.5' />
-          {t('{{count}} channels are showing artwork', { count: enabledCount })}
-        </span>
-        <span>{t('Turning a channel off hides its artwork immediately and stops future runs.')}</span>
+      <div className='space-y-5'>
+        {query.data.groups.length === 0 ? (
+          <p className='text-muted-foreground rounded-xl border border-dashed border-slate-300/70 px-4 py-8 text-center text-sm dark:border-white/10'>
+            {t('No user group exists yet. Create a group before running tests.')}
+          </p>
+        ) : (
+          query.data.groups.map((group) => (
+            <GroupCard
+              key={group.group}
+              group={group}
+              onChanged={onChanged}
+            />
+          ))
+        )}
+        <NotifyCard config={query.data} onChanged={onChanged} />
       </div>
 
-      {content}
-
-      <footer className='text-muted-foreground mt-8 border-t border-slate-200/70 pt-4 text-xs dark:border-white/10'>
-        {t('The interval is per channel, from {{min}} to {{max}} minutes. Default is {{default}} minutes.', {
-          min: PELICAN_MIN_INTERVAL,
-          max: PELICAN_MAX_INTERVAL,
-          default: PELICAN_DEFAULT_INTERVAL,
-        })}
+      <footer className='text-muted-foreground mt-8 text-xs leading-relaxed'>
+        {t(
+          'Each group has its own interval, from {{min}} to {{max}} minutes. The default is {{default}} minutes. A disabled channel stays out of the test and is marked as excluded.',
+          {
+            min: PELICAN_MIN_INTERVAL,
+            max: PELICAN_MAX_INTERVAL,
+            default: PELICAN_DEFAULT_INTERVAL,
+          }
+        )}
       </footer>
     </div>
   )

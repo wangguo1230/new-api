@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ import (
 	"github.com/QuantumNous/new-api/service"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 const pelicanPrompt = `Create a single HTML file containing an SVG animation of a pelican riding a bicycle.`
@@ -73,10 +75,10 @@ var pelicanNonTextModelMarkers = []string{
 
 var pelicanEventHandlerPattern = regexp.MustCompile(`(?i)(?:^|\s)on[a-z]+\s*=`)
 
-var pelicanRunningChannels sync.Map
+var pelicanRunningGroups sync.Map
 
-func acquirePelicanChannel(channelId int) bool {
-	value, _ := pelicanRunningChannels.LoadOrStore(channelId, make(chan struct{}, 1))
+func acquirePelicanGroup(group string) bool {
+	value, _ := pelicanRunningGroups.LoadOrStore(group, make(chan struct{}, 1))
 	lock := value.(chan struct{})
 	select {
 	case lock <- struct{}{}:
@@ -86,8 +88,8 @@ func acquirePelicanChannel(channelId int) bool {
 	}
 }
 
-func releasePelicanChannel(channelId int) {
-	value, ok := pelicanRunningChannels.Load(channelId)
+func releasePelicanGroup(group string) {
+	value, ok := pelicanRunningGroups.Load(group)
 	if !ok {
 		return
 	}
@@ -307,130 +309,201 @@ func callPelicanModel(ctx context.Context, channel *model.Channel, modelName str
 }
 
 type pelicanRunSummary struct {
-	Channels    int `json:"channels"`
-	Succeeded   int `json:"succeeded"`
-	Failed      int `json:"failed"`
-	Unsupported int `json:"unsupported"`
+	Group       string `json:"group"`
+	Channels    int    `json:"channels"`
+	Succeeded   int    `json:"succeeded"`
+	Failed      int    `json:"failed"`
+	Unsupported int    `json:"unsupported"`
 }
 
-// RunPelicanChannel tests every text model of one channel and stores each
-// answer. It returns ErrPelicanChannelRunning when the channel is already being
-// tested in this process.
-func RunPelicanChannel(ctx context.Context, channelId int) (pelicanRunSummary, error) {
-	summary := pelicanRunSummary{}
-	if !acquirePelicanChannel(channelId) {
-		return summary, model.ErrPelicanChannelRunning
+// pelicanChannelModels returns the channel models selected for the pelican
+// test, limited to models that are still configured on the channel.
+func pelicanChannelModels(channel *model.Channel) []string {
+	selected := channel.GetPelicanModels()
+	if len(selected) == 0 {
+		return nil
 	}
-	defer releasePelicanChannel(channelId)
+	available := channel.GetModels()
+	availableSet := make(map[string]struct{}, len(available))
+	for _, name := range available {
+		availableSet[strings.TrimSpace(name)] = struct{}{}
+	}
+	models := make([]string, 0, len(selected))
+	for _, name := range selected {
+		if _, ok := availableSet[name]; ok {
+			models = append(models, name)
+		}
+	}
+	return models
+}
 
-	channel, err := model.GetChannelById(channelId, true)
+// RunPelicanGroup tests every selected model of every enabled channel in the
+// user group and stores each answer. It returns ErrPelicanGroupRunning when a
+// round for this group is already in progress in this process.
+func RunPelicanGroup(ctx context.Context, group string) (pelicanRunSummary, error) {
+	summary := pelicanRunSummary{Group: group}
+	if !acquirePelicanGroup(group) {
+		return summary, model.ErrPelicanGroupRunning
+	}
+	defer releasePelicanGroup(group)
+
+	config, err := model.GetPelicanGroupConfig(group)
 	if err != nil {
 		return summary, err
 	}
-	if !channel.PelicanEnabled {
+	if !config.Enabled {
 		return summary, nil
 	}
-	summary.Channels = 1
-
+	channels, err := model.GetChannelsByGroupForPelican(group)
+	if err != nil {
+		return summary, err
+	}
 	testUserID, err := resolveChannelTestUserID(nil)
 	if err != nil {
 		return summary, err
 	}
 
-	models := channel.GetModels()
-	for _, modelName := range models {
-		modelName = strings.TrimSpace(modelName)
-		if modelName == "" {
-			continue
-		}
+	for _, channel := range channels {
 		if ctx.Err() != nil {
 			return summary, ctx.Err()
 		}
-		// The switch may have been turned off while this run is in flight; stop
-		// and do not publish anything for the remaining models.
-		if !pelicanChannelEnabled(channelId) {
-			return summary, nil
-		}
-
-		result := pelicanCallResult{status: model.PelicanStatusUnsupported}
-		if pelicanChannelTypeSupported(channel.Type) {
-			callCtx, cancel := context.WithTimeout(ctx, pelicanModelTimeout)
-			result = callPelicanModel(callCtx, channel, modelName, testUserID)
-			cancel()
-		}
-		if ctx.Err() != nil {
-			return summary, ctx.Err()
-		}
-		if !pelicanChannelEnabled(channelId) {
-			return summary, nil
-		}
-
-		artwork := &model.PelicanArtwork{
-			ChannelId:  channelId,
-			ModelName:  modelName,
-			Status:     result.status,
-			Svg:        result.svg,
-			DurationMs: result.durationMs,
-			CreatedAt:  common.GetTimestamp(),
-		}
-		if err := model.SavePelicanArtwork(artwork); err != nil {
-			common.SysLog(common.LogText("failed to save pelican artwork: channel_id=%d model=%s error=%v", channelId, modelName, err))
+		if channel.Status != common.ChannelStatusEnabled {
 			continue
 		}
-		switch result.status {
-		case model.PelicanStatusSuccess:
-			summary.Succeeded++
-		case model.PelicanStatusUnsupported:
-			summary.Unsupported++
-		default:
-			summary.Failed++
+		models := pelicanChannelModels(channel)
+		if len(models) == 0 {
+			continue
+		}
+		summary.Channels++
+		for _, modelName := range models {
+			if ctx.Err() != nil {
+				return summary, ctx.Err()
+			}
+			// The group switch may have been turned off while this run is in
+			// flight; stop and do not publish anything for the rest.
+			if !pelicanGroupEnabled(group) {
+				return summary, nil
+			}
+
+			result := pelicanCallResult{status: model.PelicanStatusUnsupported}
+			if pelicanChannelTypeSupported(channel.Type) {
+				callCtx, cancel := context.WithTimeout(ctx, pelicanModelTimeout)
+				result = callPelicanModel(callCtx, channel, modelName, testUserID)
+				cancel()
+			}
+			if ctx.Err() != nil {
+				return summary, ctx.Err()
+			}
+			if !pelicanGroupEnabled(group) {
+				return summary, nil
+			}
+
+			artwork := &model.PelicanArtwork{
+				ChannelId:  channel.Id,
+				ModelName:  modelName,
+				Status:     result.status,
+				Svg:        result.svg,
+				DurationMs: result.durationMs,
+				CreatedAt:  common.GetTimestamp(),
+			}
+			if err := model.SavePelicanArtwork(artwork); err != nil {
+				common.SysLog(common.LogText("failed to save pelican artwork: channel_id=%d model=%s error=%v", channel.Id, modelName, err))
+				continue
+			}
+			switch result.status {
+			case model.PelicanStatusSuccess:
+				summary.Succeeded++
+			case model.PelicanStatusUnsupported:
+				summary.Unsupported++
+			default:
+				summary.Failed++
+			}
 		}
 	}
 
 	if ctx.Err() == nil {
-		nextAt := time.Now().Unix() + int64(model.NormalizePelicanInterval(channel.PelicanIntervalMinutes))*60
-		if err := model.SetPelicanNextRun(channelId, nextAt); err != nil {
-			common.SysLog(common.LogText("failed to update pelican schedule: channel_id=%d error=%v", channelId, err))
+		nextAt := time.Now().Unix() + int64(model.NormalizePelicanInterval(config.IntervalMinutes))*60
+		if err := model.SetPelicanGroupNextRun(group, nextAt); err != nil {
+			common.SysLog(common.LogText("failed to update pelican schedule: group=%s error=%v", group, err))
+		}
+		if summary.Channels > 0 {
+			notifyPelicanGroupCompleted(group, summary)
 		}
 	}
 	return summary, nil
 }
 
-func pelicanChannelEnabled(channelId int) bool {
-	channel, err := model.GetChannelById(channelId, false)
-	return err == nil && channel.PelicanEnabled
+func pelicanGroupEnabled(group string) bool {
+	config, err := model.GetPelicanGroupConfig(group)
+	return err == nil && config.Enabled
 }
 
-func runPelicanDueChannels(ctx context.Context, report func(processed, total int)) (pelicanRunSummary, error) {
-	summary := pelicanRunSummary{}
-	channels, err := model.GetDuePelicanChannels(common.GetTimestamp())
+// notifyPelicanGroupCompleted tells the chosen administrators that a round
+// finished. Administrators receive one notice per selected channel type.
+func notifyPelicanGroupCompleted(group string, summary pelicanRunSummary) {
+	config, err := model.GetPelicanNotifyConfig()
 	if err != nil {
-		return summary, err
+		common.SysLog(common.LogText("failed to read pelican notify config: %v", err))
+		return
+	}
+	adminIds := model.ParsePelicanAdminIds(config.AdminIds)
+	notifyTypes := model.ParsePelicanNotifyTypes(config.NotifyTypes)
+	if len(adminIds) == 0 || len(notifyTypes) == 0 {
+		return
+	}
+	var users []model.User
+	if err := model.DB.Select("id", "email", "status", "setting").
+		Where("id IN ?", adminIds).
+		Find(&users).Error; err != nil {
+		common.SysLog(common.LogText("failed to query pelican notify admins: %v", err))
+		return
+	}
+	when := time.Now().Format("2006-01-02 15:04")
+	title := "鹈鹕测智完成"
+	content := "时间{{value}}、{{value}}分组，鹈鹕测智完成，请复核"
+	for _, user := range users {
+		if user.Status != common.UserStatusEnabled {
+			continue
+		}
+		setting := user.GetSetting()
+		for _, notifyType := range notifyTypes {
+			if err := service.NotifyUserWithType(user.Id, user.Email, setting, notifyType, dto.NewNotify(dto.NotifyTypePelicanTest, title, content, []any{when, group})); err != nil {
+				common.SysLog(common.LogText("failed to send pelican notice: group=%s user=%d type=%s error=%v", group, user.Id, notifyType, err))
+			}
+		}
+	}
+	common.SysLog(common.LogText("pelican notifications sent: group=%s admins=%d types=%d", group, len(users), len(notifyTypes)))
+	_ = summary
+}
+
+func runPelicanDueGroups(ctx context.Context, report func(processed, total int)) (pelicanRunSummary, error) {
+	total := pelicanRunSummary{}
+	configs, err := model.GetDuePelicanGroups(common.GetTimestamp())
+	if err != nil {
+		return total, err
 	}
 	if report != nil {
-		report(0, len(channels))
+		report(0, len(configs))
 	}
-	for i, channel := range channels {
+	for i, config := range configs {
 		if ctx.Err() != nil {
-			return summary, ctx.Err()
+			return total, ctx.Err()
 		}
-		runSummary, err := RunPelicanChannel(ctx, channel.Id)
-		if err != nil && !errors.Is(err, model.ErrPelicanChannelRunning) {
-			common.SysLog(common.LogText("pelican test failed: channel_id=%d error=%v", channel.Id, err))
+		summary, err := RunPelicanGroup(ctx, config.Group)
+		if err != nil && !errors.Is(err, model.ErrPelicanGroupRunning) {
+			common.SysLog(common.LogText("pelican test failed: group=%s error=%v", config.Group, err))
 		}
-		// A channel that was just tested by a manual trigger keeps its own
-		// schedule; only add what this run actually produced.
-		if !errors.Is(err, model.ErrPelicanChannelRunning) {
-			summary.Channels += runSummary.Channels
-			summary.Succeeded += runSummary.Succeeded
-			summary.Failed += runSummary.Failed
-			summary.Unsupported += runSummary.Unsupported
+		if !errors.Is(err, model.ErrPelicanGroupRunning) {
+			total.Channels += summary.Channels
+			total.Succeeded += summary.Succeeded
+			total.Failed += summary.Failed
+			total.Unsupported += summary.Unsupported
 		}
 		if report != nil && ctx.Err() == nil {
-			report(i+1, len(channels))
+			report(i+1, len(configs))
 		}
 	}
-	return summary, nil
+	return total, nil
 }
 
 type pelicanResultItem struct {
@@ -446,25 +519,51 @@ type pelicanModelItem struct {
 }
 
 type pelicanChannelItem struct {
-	Id                     int                `json:"id"`
-	Name                   string             `json:"name"`
-	PelicanEnabled         bool               `json:"pelican_enabled"`
-	PelicanIntervalMinutes int                `json:"pelican_interval_minutes"`
-	PelicanNextAt          int64              `json:"pelican_next_at"`
-	Models                 []pelicanModelItem `json:"models"`
+	Id      int                `json:"id"`
+	Name    string             `json:"name"`
+	Status  int                `json:"status"`
+	Removed bool               `json:"removed"`
+	Models  []pelicanModelItem `json:"models"`
 }
 
-func buildPelicanChannelItems(channels []*model.Channel) ([]pelicanChannelItem, error) {
-	items := make([]pelicanChannelItem, 0, len(channels))
-	channelIds := make([]int, 0, len(channels))
-	for _, channel := range channels {
-		channelIds = append(channelIds, channel.Id)
-	}
-	artworks, err := model.PelicanArtworkList(channelIds)
-	if err != nil {
-		return nil, err
-	}
-	// channel id -> model -> newest results (the query is already newest first)
+type pelicanGroupItem struct {
+	Group           string               `json:"group"`
+	Enabled         bool                 `json:"enabled"`
+	IntervalMinutes int                  `json:"interval_minutes"`
+	NextAt          int64                `json:"next_at"`
+	Channels        []pelicanChannelItem `json:"channels"`
+}
+
+type pelicanConfigChannelItem struct {
+	Id            int      `json:"id"`
+	Name          string   `json:"name"`
+	Status        int      `json:"status"`
+	Models        []string `json:"models"`
+	PelicanModels []string `json:"pelican_models"`
+}
+
+type pelicanConfigGroupItem struct {
+	Group           string                     `json:"group"`
+	Enabled         bool                       `json:"enabled"`
+	IntervalMinutes int                        `json:"interval_minutes"`
+	NextAt          int64                      `json:"next_at"`
+	Channels        []pelicanConfigChannelItem `json:"channels"`
+}
+
+type pelicanAdminItem struct {
+	Id          int    `json:"id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+}
+
+type pelicanNotifyItem struct {
+	AdminIds    []int    `json:"admin_ids"`
+	NotifyTypes []string `json:"notify_types"`
+}
+
+// pelicanResultsByChannel groups artworks by channel and model. The query is
+// already newest first, so each list keeps the newest results.
+func pelicanResultsByChannel(artworks []*model.PelicanArtwork) map[int]map[string][]pelicanResultItem {
 	resultsByChannel := make(map[int]map[string][]pelicanResultItem)
 	for _, artwork := range artworks {
 		byModel := resultsByChannel[artwork.ChannelId]
@@ -482,67 +581,106 @@ func buildPelicanChannelItems(channels []*model.Channel) ([]pelicanChannelItem, 
 			DurationMs: artwork.DurationMs,
 		})
 	}
+	return resultsByChannel
+}
 
+// buildPelicanChannelItem shows the selected pelican models plus any model that
+// only exists in older artwork, so history is never hidden.
+func buildPelicanChannelItem(channel *model.Channel, resultsByChannel map[int]map[string][]pelicanResultItem) pelicanChannelItem {
+	seen := make(map[string]struct{})
+	names := make([]string, 0)
+	for _, modelName := range channel.GetPelicanModels() {
+		if _, ok := seen[modelName]; ok {
+			continue
+		}
+		seen[modelName] = struct{}{}
+		names = append(names, modelName)
+	}
+	byModel := resultsByChannel[channel.Id]
+	for modelName := range byModel {
+		if _, ok := seen[modelName]; ok {
+			continue
+		}
+		seen[modelName] = struct{}{}
+		names = append(names, modelName)
+	}
+	models := make([]pelicanModelItem, 0, len(names))
+	for _, modelName := range names {
+		results := byModel[modelName]
+		if results == nil {
+			results = make([]pelicanResultItem, 0)
+		}
+		models = append(models, pelicanModelItem{Name: modelName, Results: results})
+	}
+	return pelicanChannelItem{
+		Id:      channel.Id,
+		Name:    channel.Name,
+		Status:  channel.Status,
+		Removed: channel.Status != common.ChannelStatusEnabled,
+		Models:  models,
+	}
+}
+
+// GetPelicanChannels lists the test results by user group. Every signed-in user
+// may read it; it carries no key or upstream address. Disabled channels stay
+// visible so the page can show them as removed with a gray mask.
+func GetPelicanChannels(c *gin.Context) {
+	configs, err := model.GetPelicanGroupConfigs()
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	channels, err := model.GetAllChannelsForPelican()
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	channelIds := make([]int, 0, len(channels))
 	for _, channel := range channels {
-		seen := make(map[string]struct{})
-		names := make([]string, 0)
-		for _, modelName := range channel.GetModels() {
-			modelName = strings.TrimSpace(modelName)
-			if modelName == "" {
+		channelIds = append(channelIds, channel.Id)
+	}
+	artworks, err := model.PelicanArtworkList(channelIds)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	resultsByChannel := pelicanResultsByChannel(artworks)
+
+	groups := make([]pelicanGroupItem, 0)
+	for _, config := range configs {
+		if !config.Enabled {
+			continue
+		}
+		groupChannels := make([]pelicanChannelItem, 0)
+		for _, channel := range channels {
+			if len(channel.GetPelicanModels()) == 0 {
 				continue
 			}
-			if _, ok := seen[modelName]; ok {
-				continue
+			for _, name := range channel.GetGroups() {
+				if name != config.Group {
+					continue
+				}
+				groupChannels = append(groupChannels, buildPelicanChannelItem(channel, resultsByChannel))
+				break
 			}
-			seen[modelName] = struct{}{}
-			names = append(names, modelName)
 		}
-		byModel := resultsByChannel[channel.Id]
-		for modelName := range byModel {
-			if _, ok := seen[modelName]; ok {
-				continue
-			}
-			seen[modelName] = struct{}{}
-			names = append(names, modelName)
+		if len(groupChannels) == 0 {
+			continue
 		}
-		models := make([]pelicanModelItem, 0, len(names))
-		for _, modelName := range names {
-			results := byModel[modelName]
-			if results == nil {
-				results = make([]pelicanResultItem, 0)
-			}
-			models = append(models, pelicanModelItem{Name: modelName, Results: results})
-		}
-		items = append(items, pelicanChannelItem{
-			Id:                     channel.Id,
-			Name:                   channel.Name,
-			PelicanEnabled:         channel.PelicanEnabled,
-			PelicanIntervalMinutes: channel.PelicanIntervalMinutes,
-			PelicanNextAt:          channel.PelicanNextAt,
-			Models:                 models,
+		groups = append(groups, pelicanGroupItem{
+			Group:           config.Group,
+			Enabled:         config.Enabled,
+			IntervalMinutes: config.IntervalMinutes,
+			NextAt:          config.NextAt,
+			Channels:        groupChannels,
 		})
 	}
-	return items, nil
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": groups})
 }
 
-// GetPelicanChannels lists the channels an administrator enabled for display.
-// Every signed-in user may read it; it carries no key or upstream address.
-func GetPelicanChannels(c *gin.Context) {
-	channels, err := model.GetPelicanEnabledChannels()
-	if err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	items, err := buildPelicanChannelItems(channels)
-	if err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": items})
-}
-
-// GetPelicanArtwork serves one stored SVG after checking that its channel is
-// still displayed and the result succeeded.
+// GetPelicanArtwork serves one stored SVG after checking that its channel still
+// belongs to an enabled pelican group and the result succeeded. A disabled
+// channel may still be viewed because the page draws a gray mask over it.
 func GetPelicanArtwork(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -554,7 +692,23 @@ func GetPelicanArtwork(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "Artwork not found"})
 		return
 	}
-	if artwork.Status != model.PelicanStatusSuccess || artwork.Svg == "" || !pelicanChannelEnabled(artwork.ChannelId) {
+	if artwork.Status != model.PelicanStatusSuccess || artwork.Svg == "" {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "Artwork not found"})
+		return
+	}
+	channel, err := model.GetChannelById(artwork.ChannelId, false)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "Artwork not found"})
+		return
+	}
+	displayed := false
+	for _, group := range channel.GetGroups() {
+		if pelicanGroupEnabled(group) {
+			displayed = true
+			break
+		}
+	}
+	if !displayed {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "Artwork not found"})
 		return
 	}
@@ -564,97 +718,282 @@ func GetPelicanArtwork(c *gin.Context) {
 	c.Data(http.StatusOK, "image/svg+xml; charset=utf-8", []byte(artwork.Svg))
 }
 
-// GetPelicanConfig lists every channel with its current pelican settings.
+// GetPelicanConfig lists every user group with its schedule, the channels in
+// it, the administrator choices for notices and the current notice settings.
 func GetPelicanConfig(c *gin.Context) {
+	configs, err := model.GetPelicanGroupConfigs()
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	channels, err := model.GetAllChannelsForPelican()
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	items, err := buildPelicanChannelItems(channels)
+
+	groups := make(map[string]*pelicanConfigGroupItem)
+	for _, config := range configs {
+		groups[config.Group] = &pelicanConfigGroupItem{
+			Group:           config.Group,
+			Enabled:         config.Enabled,
+			IntervalMinutes: config.IntervalMinutes,
+			NextAt:          config.NextAt,
+			Channels:        make([]pelicanConfigChannelItem, 0),
+		}
+	}
+	for _, channel := range channels {
+		for _, group := range channel.GetGroups() {
+			if group == "" {
+				continue
+			}
+			if _, ok := groups[group]; !ok {
+				groups[group] = &pelicanConfigGroupItem{
+					Group:           group,
+					IntervalMinutes: model.PelicanDefaultIntervalMinutes,
+					Channels:        make([]pelicanConfigChannelItem, 0),
+				}
+			}
+		}
+	}
+	groupNames := make([]string, 0, len(groups))
+	for name := range groups {
+		groupNames = append(groupNames, name)
+	}
+	sort.Strings(groupNames)
+	items := make([]pelicanConfigGroupItem, 0, len(groupNames))
+	for _, name := range groupNames {
+		item := groups[name]
+		for _, channel := range channels {
+			belongs := false
+			for _, channelGroup := range channel.GetGroups() {
+				if channelGroup == name {
+					belongs = true
+					break
+				}
+			}
+			if !belongs {
+				continue
+			}
+			item.Channels = append(item.Channels, pelicanConfigChannelItem{
+				Id:            channel.Id,
+				Name:          channel.Name,
+				Status:        channel.Status,
+				Models:        channel.GetModels(),
+				PelicanModels: channel.GetPelicanModels(),
+			})
+		}
+		items = append(items, *item)
+	}
+
+	var admins []pelicanAdminItem
+	err = model.DB.Model(&model.User{}).
+		Select("id", "username", "display_name").
+		Where("status = ? AND role >= ?", common.UserStatusEnabled, common.RoleAdminUser).
+		Order("id asc").
+		Find(&admins).Error
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": items})
-}
-
-type pelicanConfigRequest struct {
-	PelicanEnabled         *bool `json:"pelican_enabled"`
-	PelicanIntervalMinutes *int  `json:"pelican_interval_minutes"`
-}
-
-func UpdatePelicanConfig(c *gin.Context) {
-	channelId, err := strconv.Atoi(c.Param("id"))
+	notifyConfig, err := model.GetPelicanNotifyConfig()
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	request := pelicanConfigRequest{}
+	notify := pelicanNotifyItem{
+		AdminIds:    model.ParsePelicanAdminIds(notifyConfig.AdminIds),
+		NotifyTypes: model.ParsePelicanNotifyTypes(notifyConfig.NotifyTypes),
+	}
+	if notify.AdminIds == nil {
+		notify.AdminIds = []int{}
+	}
+	if notify.NotifyTypes == nil {
+		notify.NotifyTypes = []string{}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
+		"groups": items,
+		"admins": admins,
+		"notify": notify,
+	}})
+}
+
+type pelicanGroupConfigRequest struct {
+	Group           string `json:"group"`
+	Enabled         *bool  `json:"enabled"`
+	IntervalMinutes *int   `json:"interval_minutes"`
+}
+
+// UpdatePelicanGroupConfig turns the schedule of one user group on or off and
+// changes its period.
+func UpdatePelicanGroupConfig(c *gin.Context) {
+	request := pelicanGroupConfigRequest{}
 	if err := c.ShouldBindJSON(&request); err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	if request.PelicanEnabled == nil {
-		common.ApiErrorMsg(c, "pelican_enabled is required")
+	group := strings.TrimSpace(request.Group)
+	if group == "" {
+		common.ApiErrorMsg(c, "group is required")
 		return
 	}
-	channel, err := model.GetChannelById(channelId, false)
-	if err != nil {
-		common.ApiError(c, err)
+	if request.Enabled == nil {
+		common.ApiErrorMsg(c, "enabled is required")
 		return
 	}
-	interval := channel.PelicanIntervalMinutes
-	if request.PelicanIntervalMinutes != nil {
-		interval = *request.PelicanIntervalMinutes
+	interval := model.PelicanDefaultIntervalMinutes
+	existing, existingErr := model.GetPelicanGroupConfig(group)
+	if existingErr == nil {
+		interval = existing.IntervalMinutes
+	} else if !errors.Is(existingErr, gorm.ErrRecordNotFound) {
+		common.ApiError(c, existingErr)
+		return
+	}
+	if request.IntervalMinutes != nil {
+		interval = *request.IntervalMinutes
 	}
 	if interval < model.PelicanMinIntervalMinutes || interval > model.PelicanMaxIntervalMinutes {
-		common.ApiErrorMsg(c, fmt.Sprintf("pelican_interval_minutes must be between %d and %d", model.PelicanMinIntervalMinutes, model.PelicanMaxIntervalMinutes))
+		common.ApiErrorMsg(c, fmt.Sprintf("interval_minutes must be between %d and %d", model.PelicanMinIntervalMinutes, model.PelicanMaxIntervalMinutes))
 		return
 	}
-	if err := model.UpdatePelicanConfig(channelId, *request.PelicanEnabled, interval); err != nil {
+	if existing == nil {
+		exists, err := model.PelicanGroupHasChannels(group)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		if !exists {
+			common.ApiErrorMsg(c, "group not found")
+			return
+		}
+	}
+	if err := model.SavePelicanGroupConfig(group, *request.Enabled, interval); err != nil {
 		common.ApiError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
-		"id":                       channelId,
-		"pelican_enabled":          *request.PelicanEnabled,
-		"pelican_interval_minutes": model.NormalizePelicanInterval(interval),
+		"group":            group,
+		"enabled":          *request.Enabled,
+		"interval_minutes": model.NormalizePelicanInterval(interval),
 	}})
 }
 
-// RunPelicanChannelNow starts a manual test of one enabled channel. The result
-// is written asynchronously; the client reads the list endpoint to follow it.
-func RunPelicanChannelNow(c *gin.Context) {
-	channelId, err := strconv.Atoi(c.Param("id"))
+type pelicanRunRequest struct {
+	Group string `json:"group"`
+}
+
+func pelicanGroupTestable(channels []*model.Channel) bool {
+	for _, channel := range channels {
+		if channel.Status != common.ChannelStatusEnabled {
+			continue
+		}
+		if len(pelicanChannelModels(channel)) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// RunPelicanGroupNow starts a manual round of one enabled group. The results
+// are written asynchronously; the client reads the list endpoint to follow it.
+func RunPelicanGroupNow(c *gin.Context) {
+	request := pelicanRunRequest{}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	group := strings.TrimSpace(request.Group)
+	if group == "" {
+		common.ApiErrorMsg(c, "group is required")
+		return
+	}
+	config, err := model.GetPelicanGroupConfig(group)
+	if err != nil {
+		common.ApiErrorMsg(c, "Enable pelican test for this group first")
+		return
+	}
+	if !config.Enabled {
+		common.ApiErrorMsg(c, "Enable pelican test for this group first")
+		return
+	}
+	channels, err := model.GetChannelsByGroupForPelican(group)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	channel, err := model.GetChannelById(channelId, false)
-	if err != nil {
-		common.ApiError(c, err)
+	if !pelicanGroupTestable(channels) {
+		common.ApiErrorMsg(c, "This group has no enabled channel with pelican models selected")
 		return
 	}
-	if !channel.PelicanEnabled {
-		common.ApiErrorMsg(c, "Enable pelican test for this channel first")
+	if !acquirePelicanGroup(group) {
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "A pelican test is already running for this group"})
 		return
 	}
-	if len(channel.GetModels()) == 0 {
-		common.ApiErrorMsg(c, "This channel has no models to test")
-		return
-	}
-	if !acquirePelicanChannel(channelId) {
-		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "A pelican test is already running for this channel"})
-		return
-	}
-	releasePelicanChannel(channelId)
+	releasePelicanGroup(group)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
-		if _, err := RunPelicanChannel(ctx, channelId); err != nil && !errors.Is(err, model.ErrPelicanChannelRunning) {
-			common.SysLog(common.LogText("manual pelican test failed: channel_id=%d error=%v", channelId, err))
+		if _, err := RunPelicanGroup(ctx, group); err != nil && !errors.Is(err, model.ErrPelicanGroupRunning) {
+			common.SysLog(common.LogText("manual pelican test failed: group=%s error=%v", group, err))
 		}
 	}()
 	c.JSON(http.StatusAccepted, gin.H{"success": true})
+}
+
+type pelicanNotifyRequest struct {
+	AdminIds    []int    `json:"admin_ids"`
+	NotifyTypes []string `json:"notify_types"`
+}
+
+// UpdatePelicanNotifyConfig saves who is notified and through which channels.
+func UpdatePelicanNotifyConfig(c *gin.Context) {
+	request := pelicanNotifyRequest{}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	allowedTypes := map[string]struct{}{
+		dto.NotifyTypeEmail:    {},
+		dto.NotifyTypeWebhook:  {},
+		dto.NotifyTypeBark:     {},
+		dto.NotifyTypeGotify:   {},
+		dto.NotifyTypeTelegram: {},
+	}
+	types := make([]string, 0, len(request.NotifyTypes))
+	seenTypes := make(map[string]struct{})
+	for _, notifyType := range request.NotifyTypes {
+		notifyType = strings.TrimSpace(notifyType)
+		if notifyType == "" {
+			continue
+		}
+		if _, ok := allowedTypes[notifyType]; !ok {
+			common.ApiErrorMsg(c, fmt.Sprintf("unsupported notify type: %s", notifyType))
+			return
+		}
+		if _, ok := seenTypes[notifyType]; ok {
+			continue
+		}
+		seenTypes[notifyType] = struct{}{}
+		types = append(types, notifyType)
+	}
+	adminIds := make([]int, 0, len(request.AdminIds))
+	seenAdmins := make(map[int]struct{})
+	for _, adminId := range request.AdminIds {
+		if adminId <= 0 {
+			continue
+		}
+		if _, ok := seenAdmins[adminId]; ok {
+			continue
+		}
+		seenAdmins[adminId] = struct{}{}
+		adminIds = append(adminIds, adminId)
+	}
+	if err := model.SavePelicanNotifyConfig(adminIds, types); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
+		"admin_ids":    adminIds,
+		"notify_types": types,
+	}})
 }

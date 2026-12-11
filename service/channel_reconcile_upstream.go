@@ -1,0 +1,390 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
+)
+
+const (
+	upstreamRequestTimeout  = 15 * time.Second
+	upstreamDetectionTTL    = 5 * time.Minute
+	sub2APIMaxDailyWindow   = 90
+	upstreamSub2APIUsageKey = "/v1/usage"
+)
+
+type UpstreamQuotaUsage struct {
+	Type           string
+	BalanceUsd     *float64
+	TotalUsedQuota float64
+	QuotaPerUnit   float64
+	Raw            map[string]any
+}
+
+type Sub2APIUsageRange struct {
+	TotalActualCost float64
+	Daily           map[string]float64
+	BalanceUsd      *float64
+	Raw             map[string]any
+}
+
+type upstreamTypeCacheEntry struct {
+	upstreamType string
+	errMessage   string
+	expiresAt    time.Time
+}
+
+var upstreamTypeCache sync.Map
+
+func loadUpstreamTypeCache(channelId int) (upstreamTypeCacheEntry, bool) {
+	value, ok := upstreamTypeCache.Load(channelId)
+	if !ok {
+		return upstreamTypeCacheEntry{}, false
+	}
+	entry, ok := value.(upstreamTypeCacheEntry)
+	if !ok || time.Now().After(entry.expiresAt) {
+		upstreamTypeCache.Delete(channelId)
+		return upstreamTypeCacheEntry{}, false
+	}
+	return entry, true
+}
+
+func storeUpstreamTypeCache(channelId int, upstreamType string, errMessage string) {
+	upstreamTypeCache.Store(channelId, upstreamTypeCacheEntry{
+		upstreamType: upstreamType,
+		errMessage:   errMessage,
+		expiresAt:    time.Now().Add(upstreamDetectionTTL),
+	})
+}
+
+// DetectUpstreamType decides whether a channel points at a New API or a
+// Sub2API upstream. Channels with a known type skip probing; other channels
+// are probed once and cached for 5 minutes.
+func DetectUpstreamType(channel *model.Channel) (string, error) {
+	if channel == nil {
+		return "", errors.New("channel is nil")
+	}
+	switch channel.Type {
+	case constant.ChannelTypeSub2API:
+		return ReconcileUpstreamSub2API, nil
+	case constant.ChannelTypeNewAPI:
+		return ReconcileUpstreamNewAPI, nil
+	}
+	if entry, ok := loadUpstreamTypeCache(channel.Id); ok {
+		if entry.errMessage != "" {
+			return "", errors.New(entry.errMessage)
+		}
+		return entry.upstreamType, nil
+	}
+	upstreamType, err := probeUpstreamType(channel)
+	if err != nil {
+		storeUpstreamTypeCache(channel.Id, "", err.Error())
+		return "", err
+	}
+	storeUpstreamTypeCache(channel.Id, upstreamType, "")
+	return upstreamType, nil
+}
+
+func probeUpstreamType(channel *model.Channel) (string, error) {
+	baseURL, err := upstreamBaseURL(channel)
+	if err != nil {
+		return "", err
+	}
+
+	statusErr := errors.New("api/status probe failed")
+	if body, err := fetchUpstreamBody(channel, baseURL+"/api/status", false); err == nil {
+		var status struct {
+			Data struct {
+				QuotaPerUnit float64 `json:"quota_per_unit"`
+			} `json:"data"`
+		}
+		if err := common.UnmarshalJsonStr(string(body), &status); err == nil && status.Data.QuotaPerUnit > 0 {
+			return ReconcileUpstreamNewAPI, nil
+		}
+		statusErr = errors.New("api/status did not advertise quota_per_unit")
+	} else {
+		statusErr = fmt.Errorf("api/status probe failed: %v", err)
+	}
+
+	usageBody, usageErr := fetchUpstreamBody(channel, baseURL+upstreamSub2APIUsageKey, true)
+	if usageErr == nil {
+		var payload map[string]any
+		if err := common.UnmarshalJsonStr(string(usageBody), &payload); err == nil {
+			for _, key := range []string{"isValid", "remaining", "usage"} {
+				if _, ok := payload[key]; ok {
+					return ReconcileUpstreamSub2API, nil
+				}
+			}
+			usageErr = errors.New("v1/usage response has no Sub2API fields")
+		} else {
+			usageErr = fmt.Errorf("v1/usage response is not valid JSON: %v", err)
+		}
+	} else {
+		usageErr = fmt.Errorf("v1/usage probe failed: %v", usageErr)
+	}
+	return "", fmt.Errorf("failed to detect upstream type: %v; %v", statusErr, usageErr)
+}
+
+// FetchNewAPIUsage reads quota config plus token usage from a New API upstream.
+func FetchNewAPIUsage(channel *model.Channel) (*UpstreamQuotaUsage, error) {
+	baseURL, err := upstreamBaseURL(channel)
+	if err != nil {
+		return nil, err
+	}
+	statusBody, err := fetchUpstreamBody(channel, baseURL+"/api/status", false)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query New API status: %v", err)
+	}
+	var status struct {
+		Data struct {
+			QuotaPerUnit float64 `json:"quota_per_unit"`
+		} `json:"data"`
+	}
+	if err := common.UnmarshalJsonStr(string(statusBody), &status); err != nil {
+		return nil, fmt.Errorf("failed to parse New API status: %v", err)
+	}
+	quotaPerUnit := status.Data.QuotaPerUnit
+	if quotaPerUnit <= 0 {
+		return nil, errors.New("New API status did not report a positive quota_per_unit")
+	}
+
+	usageBody, err := fetchUpstreamBody(channel, baseURL+"/api/usage/token/", true)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query New API token usage: %v", err)
+	}
+	var usage struct {
+		Code    bool   `json:"code"`
+		Message string `json:"message"`
+		Data    struct {
+			TotalUsed      float64 `json:"total_used"`
+			TotalAvailable float64 `json:"total_available"`
+			UnlimitedQuota bool    `json:"unlimited_quota"`
+			UserQuota      *struct {
+				Quota          float64 `json:"quota"`
+				UsedQuota      float64 `json:"used_quota"`
+				TotalUsed      float64 `json:"total_used"`
+				TotalAvailable float64 `json:"total_available"`
+			} `json:"user_quota"`
+		} `json:"data"`
+	}
+	if err := common.UnmarshalJsonStr(string(usageBody), &usage); err != nil {
+		return nil, fmt.Errorf("failed to parse New API token usage: %v", err)
+	}
+	if !usage.Code {
+		return nil, fmt.Errorf("New API token usage query failed: %s", usage.Message)
+	}
+
+	remaining := usage.Data.TotalAvailable
+	if usage.Data.UnlimitedQuota {
+		remaining = math.Inf(1)
+	}
+	if usage.Data.UserQuota != nil {
+		remaining = math.Min(remaining, usage.Data.UserQuota.TotalAvailable)
+	}
+	var balance *float64
+	if !math.IsInf(remaining, 1) {
+		value := remaining / quotaPerUnit
+		balance = &value
+	}
+
+	raw := map[string]any{
+		"quota_per_unit":    quotaPerUnit,
+		"total_used":        usage.Data.TotalUsed,
+		"total_available":   usage.Data.TotalAvailable,
+		"unlimited_quota":   usage.Data.UnlimitedQuota,
+		"balance_available": balance != nil,
+	}
+	if usage.Data.UserQuota != nil {
+		raw["user_quota_total_available"] = usage.Data.UserQuota.TotalAvailable
+	}
+	if balance != nil {
+		raw["balance_usd"] = *balance
+	}
+	return &UpstreamQuotaUsage{
+		Type:           ReconcileUpstreamNewAPI,
+		BalanceUsd:     balance,
+		TotalUsedQuota: usage.Data.TotalUsed,
+		QuotaPerUnit:   quotaPerUnit,
+		Raw:            raw,
+	}, nil
+}
+
+// FetchSub2APIUsageRange queries the Sub2API usage API for a date range.
+// start_date and end_date are inclusive and formatted as YYYY-MM-DD.
+func FetchSub2APIUsageRange(channel *model.Channel, startDate, endDate, timezone string) (*Sub2APIUsageRange, error) {
+	baseURL, err := upstreamBaseURL(channel)
+	if err != nil {
+		return nil, err
+	}
+	start, err := time.Parse("2006-01-02", startDate)
+	if err != nil {
+		return nil, fmt.Errorf("invalid start_date %q: %v", startDate, err)
+	}
+	end, err := time.Parse("2006-01-02", endDate)
+	if err != nil {
+		return nil, fmt.Errorf("invalid end_date %q: %v", endDate, err)
+	}
+	if start.After(end) {
+		return nil, errors.New("start_date must not be after end_date")
+	}
+	days := int(end.Sub(start).Hours()/24) + 1
+	if days < 1 {
+		days = 1
+	}
+	if days > sub2APIMaxDailyWindow {
+		days = sub2APIMaxDailyWindow
+	}
+	values := url.Values{}
+	values.Set("start_date", startDate)
+	values.Set("end_date", endDate)
+	values.Set("days", strconv.Itoa(days))
+	if trimmedTimezone := strings.TrimSpace(timezone); trimmedTimezone != "" {
+		values.Set("timezone", trimmedTimezone)
+	}
+
+	body, err := fetchUpstreamBody(channel, baseURL+upstreamSub2APIUsageKey+"?"+values.Encode(), true)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query Sub2API usage: %v", err)
+	}
+	var usage struct {
+		IsValid      *bool    `json:"isValid"`
+		Remaining    *float64 `json:"remaining"`
+		Balance      *float64 `json:"balance"`
+		Subscription any      `json:"subscription"`
+		Usage        *struct {
+			Total *struct {
+				ActualCost float64 `json:"actual_cost"`
+			} `json:"total"`
+		} `json:"usage"`
+		DailyUsage []struct {
+			Date       string  `json:"date"`
+			ActualCost float64 `json:"actual_cost"`
+		} `json:"daily_usage"`
+		ModelStats []struct {
+			ActualCost float64 `json:"actual_cost"`
+		} `json:"model_stats"`
+	}
+	if err := common.UnmarshalJsonStr(string(body), &usage); err != nil {
+		return nil, fmt.Errorf("failed to parse Sub2API usage: %v", err)
+	}
+	if usage.IsValid != nil && !*usage.IsValid {
+		return nil, errors.New("Sub2API rejected the key (isValid=false)")
+	}
+
+	daily := make(map[string]float64, len(usage.DailyUsage))
+	var dailyTotal float64
+	for _, item := range usage.DailyUsage {
+		date := strings.TrimSpace(item.Date)
+		if date == "" {
+			continue
+		}
+		daily[date] = item.ActualCost
+		dailyTotal += item.ActualCost
+	}
+	total := 0.0
+	for _, item := range usage.ModelStats {
+		total += item.ActualCost
+	}
+	if len(usage.ModelStats) == 0 && len(usage.DailyUsage) > 0 {
+		total = dailyTotal
+	}
+
+	balance := usage.Remaining
+	if balance == nil {
+		balance = usage.Balance
+	}
+	raw := map[string]any{
+		"daily_usage_count":    len(usage.DailyUsage),
+		"model_stats_count":    len(usage.ModelStats),
+		"remaining_present":    usage.Remaining != nil,
+		"balance_present":      usage.Balance != nil,
+		"subscription_present": usage.Subscription != nil,
+	}
+	if usage.Usage != nil && usage.Usage.Total != nil {
+		raw["usage_total_actual_cost"] = usage.Usage.Total.ActualCost
+	}
+	if usage.Remaining != nil {
+		raw["remaining"] = *usage.Remaining
+	}
+	if usage.Balance != nil {
+		raw["balance"] = *usage.Balance
+	}
+	if usage.Subscription != nil {
+		raw["subscription"] = usage.Subscription
+	}
+	return &Sub2APIUsageRange{
+		TotalActualCost: total,
+		Daily:           daily,
+		BalanceUsd:      balance,
+		Raw:             raw,
+	}, nil
+}
+
+func upstreamBaseURL(channel *model.Channel) (string, error) {
+	if channel == nil {
+		return "", errors.New("channel is nil")
+	}
+	baseURL := strings.TrimRight(strings.TrimSpace(channel.GetBaseURL()), "/")
+	if baseURL == "" {
+		return "", errors.New("channel is missing base_url")
+	}
+	return baseURL, nil
+}
+
+func firstUpstreamKeyLine(key string) string {
+	lines := strings.Split(strings.TrimSpace(key), "\n")
+	return strings.TrimSpace(lines[0])
+}
+
+func fetchUpstreamBody(channel *model.Channel, rawURL string, withAuth bool) (body []byte, err error) {
+	defer func() {
+		if err == nil {
+			return
+		}
+		channelId := 0
+		if channel != nil {
+			channelId = channel.Id
+		}
+		common.SysError(common.LogText("channel reconcile upstream request failed: channel_id=%d url=%s error=%v", channelId, rawURL, err))
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), upstreamRequestTimeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Accept", "application/json")
+	if withAuth {
+		key := firstUpstreamKeyLine(channel.Key)
+		if key == "" {
+			return nil, errors.New("channel is missing key")
+		}
+		request.Header.Set("Authorization", "Bearer "+key)
+	}
+	setting := channel.GetSetting()
+	client, err := GetHttpClientWithProxySettings(setting.Proxy, setting)
+	if err != nil {
+		return nil, err
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("upstream returned status code %d", response.StatusCode)
+	}
+	return io.ReadAll(response.Body)
+}

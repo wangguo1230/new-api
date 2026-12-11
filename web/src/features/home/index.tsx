@@ -57,14 +57,9 @@ export function Home() {
     }
   }, [isUrl, syncIframePreferences])
 
-  if (!isLoaded) {
-    return (
-      <PublicLayout showMainContainer={false}>
-        <main className='flex min-h-screen items-center justify-center'>
-          <div className='text-muted-foreground'>{t('Loading...')}</div>
-        </main>
-      </PublicLayout>
-    )
+  if (!isLoaded && !content) {
+    // 直接渲染落地页，避免等待首页内容接口期间先闪出控制台浅色主题背景
+    return <SongsongLanding isAuthenticated={isAuthenticated} />
   }
 
   if (content) {

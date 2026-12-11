@@ -342,7 +342,10 @@ func migrateDB() error {
 	err := DB.AutoMigrate(
 		&Channel{},
 		&ChannelTestSample{},
+		&ChannelReconcileSnapshot{},
 		&PelicanArtwork{},
+		&PelicanGroupConfig{},
+		&PelicanNotifyConfig{},
 		&Token{},
 		&User{},
 		&UserSession{},
@@ -381,6 +384,9 @@ func migrateDB() error {
 	)
 	if err != nil {
 		return err
+	}
+	if err := MigrateLegacyPelicanConfig(); err != nil {
+		return fmt.Errorf("migrate legacy pelican config: %w", err)
 	}
 	if err := InitializeUserAuthVersions(); err != nil {
 		return err

@@ -1329,6 +1329,8 @@ type UpdateUserSettingRequest struct {
 	GotifyUrl                        string  `json:"gotify_url,omitempty"`
 	GotifyToken                      string  `json:"gotify_token,omitempty"`
 	GotifyPriority                   int     `json:"gotify_priority,omitempty"`
+	TelegramBotToken                 string  `json:"telegram_bot_token,omitempty"`
+	TelegramChatId                   string  `json:"telegram_chat_id,omitempty"`
 	UpstreamModelUpdateNotifyEnabled *bool   `json:"upstream_model_update_notify_enabled,omitempty"`
 	ChannelNotifyEnabled             *bool   `json:"channel_notify_enabled,omitempty"`
 	AcceptUnsetModelRatioModel       bool    `json:"accept_unset_model_ratio_model"`
@@ -1343,7 +1345,7 @@ func UpdateUserSetting(c *gin.Context) {
 	}
 
 	// 验证预警类型
-	if req.QuotaWarningType != dto.NotifyTypeEmail && req.QuotaWarningType != dto.NotifyTypeWebhook && req.QuotaWarningType != dto.NotifyTypeBark && req.QuotaWarningType != dto.NotifyTypeGotify {
+	if req.QuotaWarningType != dto.NotifyTypeEmail && req.QuotaWarningType != dto.NotifyTypeWebhook && req.QuotaWarningType != dto.NotifyTypeBark && req.QuotaWarningType != dto.NotifyTypeGotify && req.QuotaWarningType != dto.NotifyTypeTelegram {
 		common.ApiErrorT(c, "Invalid warning type")
 		return
 	}
@@ -1416,6 +1418,25 @@ func UpdateUserSetting(c *gin.Context) {
 		}
 	}
 
+	// 如果是Telegram类型，验证Bot Token和Chat ID
+	if req.QuotaWarningType == dto.NotifyTypeTelegram {
+		req.TelegramBotToken = strings.TrimSpace(req.TelegramBotToken)
+		req.TelegramChatId = strings.TrimSpace(req.TelegramChatId)
+		if req.TelegramBotToken == "" || req.TelegramChatId == "" {
+			common.ApiErrorT(c, "Telegram bot token and chat ID cannot be empty")
+			return
+		}
+		botId, secret, ok := strings.Cut(req.TelegramBotToken, ":")
+		if !ok || botId == "" || secret == "" || strings.ContainsAny(req.TelegramBotToken, " \t\r\n/?#") {
+			common.ApiErrorT(c, "Invalid Telegram bot token")
+			return
+		}
+		if strings.ContainsAny(req.TelegramChatId, " \t\r\n") {
+			common.ApiErrorT(c, "Invalid Telegram chat ID")
+			return
+		}
+	}
+
 	userId := c.GetInt("id")
 	user, err := model.GetUserById(userId, true)
 	if err != nil {
@@ -1446,6 +1467,7 @@ func UpdateUserSetting(c *gin.Context) {
 	settings.NotificationEmail = ""
 	settings.BarkUrl = ""
 	settings.GotifyUrl, settings.GotifyToken, settings.GotifyPriority = "", "", 0
+	settings.TelegramBotToken, settings.TelegramChatId = "", ""
 	switch req.QuotaWarningType {
 	case dto.NotifyTypeWebhook:
 		settings.WebhookUrl = req.WebhookUrl
@@ -1463,6 +1485,9 @@ func UpdateUserSetting(c *gin.Context) {
 		} else {
 			settings.GotifyPriority = req.GotifyPriority
 		}
+	case dto.NotifyTypeTelegram:
+		settings.TelegramBotToken = req.TelegramBotToken
+		settings.TelegramChatId = req.TelegramChatId
 	}
 
 	// 更新用户设置

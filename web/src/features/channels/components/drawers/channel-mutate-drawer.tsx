@@ -1447,6 +1447,13 @@ export function ChannelMutateDrawer({
   const handleModelsChange = useCallback(
     (selected: string[]) => {
       form.setValue('models', selected.join(','))
+      // Drop pelican test selections for models that are no longer on the
+      // channel, so a later re-add does not silently rejoin the test.
+      const currentPelican = form.getValues('pelican_models') ?? []
+      const kept = currentPelican.filter((model) => selected.includes(model))
+      if (kept.length !== currentPelican.length) {
+        form.setValue('pelican_models', kept, { shouldDirty: true })
+      }
     },
     [form]
   )
@@ -3718,6 +3725,45 @@ export function ChannelMutateDrawer({
                         selected={field.value}
                         onChange={field.onChange}
                         placeholder={t(FIELD_PLACEHOLDERS.GROUP)}
+                      />
+                    )}
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          </div>
+
+          <div className='border-border/60 mt-3 rounded-lg border p-4'>
+            <FormField
+              control={form.control}
+              name='pelican_models'
+              render={({ field }) => (
+                <FormItem className='space-y-3'>
+                  <div className='space-y-1'>
+                    <FormLabel>{t('Pelican test models')}</FormLabel>
+                    <FormDescription>
+                      {t(
+                        'Select which models of this channel take part in the scheduled Pelican artwork test. The schedule is managed on the Pelican Test Settings page.'
+                      )}
+                    </FormDescription>
+                  </div>
+                  <FormControl>
+                    {currentModelsArray.length === 0 ? (
+                      <p className='text-muted-foreground text-xs'>
+                        {t('Choose channel models first.')}
+                      </p>
+                    ) : (
+                      <MultiSelect
+                        options={currentModelsArray.map((model) => ({
+                          value: model,
+                          label: model,
+                        }))}
+                        selected={(field.value ?? []).filter((model) =>
+                          currentModelsArray.includes(model)
+                        )}
+                        onChange={field.onChange}
+                        placeholder={t('Select models for the Pelican test')}
                       />
                     )}
                   </FormControl>

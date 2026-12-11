@@ -13,6 +13,9 @@ import (
 	"github.com/QuantumNous/new-api/setting/system_setting"
 )
 
+// telegramAPIBase is a variable so tests can point it at a local server.
+var telegramAPIBase = "https://api.telegram.org"
+
 // NotifyChannelWatchers sends a channel notice (a channel disabled or enabled
 // automatically, or a test of all channels finished) to every administrator
 // who receives channel notices. Until they choose, the root user receives them
@@ -70,6 +73,16 @@ func NotifyUser(userId int, userEmail string, userSetting dto.UserSetting, data 
 	if notifyType == "" {
 		notifyType = dto.NotifyTypeEmail
 	}
+	return NotifyUserWithType(userId, userEmail, userSetting, notifyType, data)
+}
+
+// NotifyUserWithType sends a notice through a specific channel type instead of
+// the user's default type. Pelican test notifications use it so the
+// administrator can receive them through several channels at once.
+func NotifyUserWithType(userId int, userEmail string, userSetting dto.UserSetting, notifyType string, data dto.Notify) error {
+	if notifyType == "" {
+		notifyType = dto.NotifyTypeEmail
+	}
 
 	// Check notification limit
 	canSend, err := CheckNotificationLimit(userId, data.Type)
@@ -118,6 +131,14 @@ func NotifyUser(userId int, userEmail string, userSetting dto.UserSetting, data 
 			return nil
 		}
 		return sendGotifyNotify(gotifyUrl, gotifyToken, userSetting.GotifyPriority, data)
+	case dto.NotifyTypeTelegram:
+		botToken := userSetting.TelegramBotToken
+		chatId := userSetting.TelegramChatId
+		if botToken == "" || chatId == "" {
+			common.SysLog(common.LogText("user %d has no telegram bot token or chat id, skip sending telegram", userId))
+			return nil
+		}
+		return sendTelegramNotify(botToken, chatId, data)
 	}
 	return nil
 }
@@ -290,6 +311,60 @@ func sendGotifyNotify(gotifyUrl string, gotifyToken string, priority int, data d
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			return fmt.Errorf("gotify request failed with status code: %d", resp.StatusCode)
 		}
+	}
+
+	return nil
+}
+
+func sendTelegramNotify(botToken string, chatId string, data dto.Notify) error {
+	// 处理占位符
+	content := data.Content
+	for _, value := range data.Values {
+		content = strings.Replace(content, dto.ContentValueParam, fmt.Sprintf("%v", value), 1)
+	}
+
+	text := data.Title
+	if content != "" {
+		if text != "" {
+			text += "\n\n"
+		}
+		text += content
+	}
+	// Telegram 单条消息上限 4096 字符
+	const maxTelegramTextLength = 4096
+	if runes := []rune(text); len(runes) > maxTelegramTextLength {
+		text = string(runes[:maxTelegramTextLength])
+	}
+
+	form := url.Values{}
+	form.Set("chat_id", chatId)
+	form.Set("text", text)
+
+	req, err := http.NewRequest(http.MethodPost, telegramAPIBase+"/bot"+botToken+"/sendMessage", strings.NewReader(form.Encode()))
+	if err != nil {
+		return fmt.Errorf("failed to create telegram request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("User-Agent", "NewAPI-Telegram-Notify/1.0")
+
+	resp, err := GetHttpClient().Do(req)
+	if err != nil {
+		return fmt.Errorf("failed to send telegram message: %v", err)
+	}
+	defer resp.Body.Close()
+
+	var result struct {
+		OK          bool   `json:"ok"`
+		Description string `json:"description"`
+	}
+	if err := common.DecodeJson(resp.Body, &result); err != nil {
+		return fmt.Errorf("failed to decode telegram response: %v", err)
+	}
+	if !result.OK {
+		if result.Description == "" {
+			return fmt.Errorf("telegram request failed with status code: %d", resp.StatusCode)
+		}
+		return fmt.Errorf("telegram request failed: %s", result.Description)
 	}
 
 	return nil

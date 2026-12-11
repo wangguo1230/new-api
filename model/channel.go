@@ -60,11 +60,13 @@ type Channel struct {
 
 	OtherSettings string `json:"settings" gorm:"column:settings"` // 其他设置，存储azure版本等不需要检索的信息，详见dto.ChannelOtherSettings
 
-	// Pelican test (鹈鹕测智) configuration. It changes only through the
-	// dedicated API so a channel edit never rewrites the schedule.
-	PelicanEnabled         bool  `json:"pelican_enabled" gorm:"default:false"`
-	PelicanIntervalMinutes int   `json:"pelican_interval_minutes" gorm:"default:1440"`
-	PelicanNextAt          int64 `json:"pelican_next_at" gorm:"bigint;default:0"`
+	// Pelican test (鹈鹕测智) configuration. The schedule lives on the user
+	// group now; these legacy per-channel switches are kept only for data
+	// migration and are no longer used to run tests.
+	PelicanEnabled         bool   `json:"pelican_enabled" gorm:"default:false"`
+	PelicanIntervalMinutes int    `json:"pelican_interval_minutes" gorm:"default:1440"`
+	PelicanNextAt          int64  `json:"pelican_next_at" gorm:"bigint;default:0"`
+	PelicanModels          string `json:"pelican_models" gorm:"type:text;default:''"`
 
 	// cache info
 	Keys []string `json:"-" gorm:"-"`
@@ -665,8 +667,13 @@ func (channel *Channel) Update() error {
 		}
 	}
 	var err error
-	err = DB.Model(channel).Omit("key", "pelican_enabled", "pelican_interval_minutes", "pelican_next_at").Updates(channel).Error
+	err = DB.Model(channel).Omit("key", "pelican_enabled", "pelican_interval_minutes", "pelican_next_at", "pelican_models").Updates(channel).Error
 	if err != nil {
+		return err
+	}
+	// Updates skips zero values, so write the pelican model selection
+	// explicitly; this lets the administrator clear it from the channel form.
+	if err := DB.Model(channel).Update("pelican_models", channel.PelicanModels).Error; err != nil {
 		return err
 	}
 	defer BumpSyncTopic(SyncTopicChannels)
