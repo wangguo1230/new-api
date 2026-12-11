@@ -18,6 +18,7 @@ import (
 // as one task row. Call this before service.StartSystemTaskRunner.
 func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(channelTestHandler{})
+	service.RegisterSystemTaskHandler(pelicanTestHandler{})
 	service.RegisterSystemTaskHandler(channelBalanceHandler{})
 	service.RegisterSystemTaskHandler(modelUpdateHandler{})
 	service.RegisterSystemTaskHandler(midjourneyPollHandler{})
@@ -45,6 +46,29 @@ func (systemTaskCleanupHandler) Run(ctx context.Context, task *model.SystemTask,
 		status = model.SystemTaskStatusFailed
 	}
 	finishSystemTaskHandler(task, runnerID, status, map[string]int64{"deleted_count": deleted}, err)
+}
+
+// pelicanTestHandler runs the pelican artwork test for channels whose display
+// switch is on and whose own period has elapsed. The per-type system task lock
+// keeps one run at a time across nodes; each channel also has a process lock so
+// a manual trigger and this pass never test the same channel at once.
+type pelicanTestHandler struct{}
+
+func (pelicanTestHandler) Type() string { return model.SystemTaskTypePelicanTest }
+
+func (pelicanTestHandler) Enabled() bool { return model.HasPelicanEnabledChannels() }
+
+func (pelicanTestHandler) Interval() time.Duration { return time.Minute }
+
+func (pelicanTestHandler) NewPayload() any { return nil }
+
+func (pelicanTestHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	summary, err := runPelicanDueChannels(ctx, service.NewSystemTaskProgressReporter(task, runnerID))
+	if err != nil {
+		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, summary, err)
+		return
+	}
+	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, summary, nil)
 }
 
 // channelTestHandler runs the scheduled "test all channels" job. Enablement and

@@ -359,6 +359,7 @@ export function SignUpForm({
               <Button
                 variant='outline'
                 type='button'
+                className='h-11'
                 disabled={
                   isLoading ||
                   isSendingCode ||
@@ -412,7 +413,7 @@ export function SignUpForm({
             disabled={isLoading || (requiresLegalConsent && !agreedToLegal)}
             onWeChatLogin={hasWeChatLogin ? handleOpenWeChatDialog : undefined}
             isWeChatLoading={isWeChatSubmitting}
-            className='pt-2'
+            className='ss-signin-oauth pt-2'
           />
         )}
       </form>

@@ -17,11 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link, useSearch } from '@tanstack/react-router'
+import { ArrowUpRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { useStatus } from '@/hooks/use-status'
 
-import { AuthLayout } from '../auth-layout'
+import '@/styles/songsong-landing.css'
+import '@/styles/songsong-signin.css'
+
 import { TermsFooter } from '../components/terms-footer'
 import { UserAuthForm } from './components/user-auth-form'
 
@@ -31,35 +34,67 @@ export function SignIn() {
   const { status } = useStatus()
 
   return (
-    <AuthLayout>
-      <div className='w-full space-y-8'>
-        <div className='space-y-2'>
-          <h2 className='text-center text-2xl font-semibold tracking-tight sm:text-left'>
-            {t('Sign in')}
-          </h2>
-          {!status?.self_use_mode_enabled &&
-            status?.register_enabled !== false && (
-              <p className='text-muted-foreground text-left text-sm sm:text-base'>
-                {t("Don't have an account?")}{' '}
-                <Link
-                  to='/sign-up'
-                  className='hover:text-primary font-medium underline underline-offset-4'
-                >
-                  {t('Sign up')}
-                </Link>
-                .
-              </p>
-            )}
-        </div>
+    <div className='songsong-landing songsong-signin'>
+      <header className='ss-signin-header'>
+        <Link to='/' className='ss-brand' aria-label='songsong 松松'>
+          <span>
+            songsong<sup>™</sup>
+          </span>
+          <small>松松</small>
+        </Link>
+        <Link to='/' className='ss-signin-home'>
+          {t('Home')}
+          <ArrowUpRight aria-hidden='true' />
+        </Link>
+      </header>
 
-        <UserAuthForm redirectTo={redirect} />
+      <main className='ss-signin-main'>
+        <section className='ss-signin-intro' aria-labelledby='signin-welcome'>
+          <p className='ss-signin-eyebrow'>
+            <span aria-hidden='true' />
+            {t('Secure & Reliable')}
+          </p>
+          <h1 id='signin-welcome'>{t('Welcome back!')}</h1>
+          <p className='ss-signin-description'>
+            {t('Powerful API Management Platform')}
+          </p>
+        </section>
 
-        <TermsFooter
-          variant='sign-in'
-          status={status}
-          className='text-center'
-        />
-      </div>
-    </AuthLayout>
+        <section className='ss-signin-panel' aria-label={t('Sign in')}>
+          <div className='ss-signin-panel-heading'>
+            <div>
+              <h2>{t('Sign in')}</h2>
+              {!status?.self_use_mode_enabled &&
+                status?.register_enabled !== false && (
+                  <p className='ss-signin-register'>
+                    {t("Don't have an account?")}{' '}
+                    <Link
+                      to='/sign-up'
+                      className='underline underline-offset-4'
+                    >
+                      {t('Sign up')}
+                    </Link>
+                    .
+                  </p>
+                )}
+            </div>
+            <span aria-hidden='true'>01 / ACCOUNT</span>
+          </div>
+
+          <UserAuthForm className='ss-signin-form' redirectTo={redirect} />
+
+          <TermsFooter
+            variant='sign-in'
+            status={status}
+            className='ss-signin-terms'
+          />
+        </section>
+      </main>
+
+      <footer className='ss-signin-footer'>
+        <span>songsong 松松</span>
+        <span>AI API Gateway</span>
+      </footer>
+    </div>
   )
 }

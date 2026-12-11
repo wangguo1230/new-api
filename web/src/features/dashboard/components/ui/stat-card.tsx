@@ -56,23 +56,23 @@ interface StatCardProps {
 
 const TONE_CLASSES: Record<StatCardTone, string> = {
   'accent-1':
-    'from-overview-accent-1/80 via-overview-accent-1/45 to-overview-accent-1/5 dark:from-overview-accent-1/70 dark:via-overview-accent-1/30',
+    'from-primary/80 via-primary/45 to-primary/5 dark:from-primary/70 dark:via-primary/30',
   'accent-2':
-    'from-overview-accent-2/80 via-overview-accent-2/45 to-overview-accent-2/5 dark:from-overview-accent-2/70 dark:via-overview-accent-2/30',
+    'from-primary/80 via-primary/45 to-primary/5 dark:from-primary/70 dark:via-primary/30',
   'accent-3':
-    'from-overview-accent-3/80 via-overview-accent-3/45 to-overview-accent-3/5 dark:from-overview-accent-3/70 dark:via-overview-accent-3/30',
+    'from-primary/80 via-primary/45 to-primary/5 dark:from-primary/70 dark:via-primary/30',
 }
 
 const LINE_TONE_CLASSES: Record<StatCardTone, string> = {
-  'accent-1': 'text-overview-accent-1',
-  'accent-2': 'text-overview-accent-2',
-  'accent-3': 'text-overview-accent-3',
+  'accent-1': 'text-primary',
+  'accent-2': 'text-primary',
+  'accent-3': 'text-primary',
 }
 
 const ICON_TONE_BY_STAT_TONE: Record<StatCardTone, IconBadgeTone> = {
-  'accent-1': 'chart-1',
-  'accent-2': 'chart-2',
-  'accent-3': 'chart-3',
+  'accent-1': 'primary',
+  'accent-2': 'primary',
+  'accent-3': 'primary',
 }
 
 const DETAIL_TONE_CLASSES: Record<StatCardDetailTone, string> = {
@@ -170,7 +170,11 @@ function LineSparkline(props: { values?: number[]; tone: StatCardTone }) {
             <stop offset='100%' stopColor='currentColor' stopOpacity='0' />
           </linearGradient>
         </defs>
-        <path d={paths.areaPath} fill={`url(#${gradientId})`} />
+        <path
+          d={paths.areaPath}
+          fill={`url(#${gradientId})`}
+          className='ssd-spark-area'
+        />
         <path
           d={paths.linePath}
           fill='none'
@@ -179,6 +183,8 @@ function LineSparkline(props: { values?: number[]; tone: StatCardTone }) {
           strokeLinejoin='round'
           strokeWidth='2.25'
           vectorEffect='non-scaling-stroke'
+          pathLength={1}
+          className='ssd-spark-line'
         />
       </svg>
     </div>
@@ -273,12 +279,12 @@ export function StatCard(props: StatCardProps) {
   } else {
     valueContent = (
       <div className='flex flex-col gap-1'>
-        <div className='text-foreground font-mono text-base font-semibold tracking-tight break-all tabular-nums sm:text-2xl'>
+        <div className='ssd-stat-value text-foreground font-mono text-lg font-semibold -tracking-[0.02em] break-all tabular-nums sm:text-[28px] sm:leading-[1.15]'>
           {props.value}
         </div>
         <p
           className={cn(
-            'text-muted-foreground/60 line-clamp-1 text-[11px] leading-relaxed sm:text-xs',
+            'text-muted-foreground/70 line-clamp-1 text-[11px] leading-relaxed sm:text-xs',
             props.compactMobile && 'hidden sm:block'
           )}
         >
@@ -305,11 +311,12 @@ export function StatCard(props: StatCardProps) {
       )}
     >
       <div className='flex items-start justify-between gap-1'>
-        <div className='text-muted-foreground flex items-center gap-1 text-[11px] font-medium sm:gap-2 sm:text-xs'>
+        <div className='text-muted-foreground flex items-center gap-1 text-[11px] font-medium tracking-tight sm:gap-2 sm:text-[13px]'>
           <IconBadge
             tone={iconTone}
             size='stat'
             className={cn(
+              'ring-1 ring-current/10 ring-inset',
               props.compactMobile &&
                 'size-4 rounded-sm [&>svg]:size-2.5 sm:size-7 sm:rounded-md sm:[&>svg]:size-3.5'
             )}

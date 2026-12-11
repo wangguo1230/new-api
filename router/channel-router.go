@@ -55,6 +55,9 @@ func registerChannelRoutes(apiRouter *gin.RouterGroup) {
 }
 
 var channelPermissionRoutes = []permissionRoute{
+	{method: http.MethodGet, path: "/pelican", permission: authz.ChannelRead, handler: controller.GetPelicanConfig},
+	{method: http.MethodPut, path: "/pelican/:id", permission: authz.ChannelWrite, handler: controller.UpdatePelicanConfig},
+	{method: http.MethodPost, path: "/pelican/:id/run", permission: authz.ChannelOperate, handler: controller.RunPelicanChannelNow},
 	{method: http.MethodGet, path: "/priority/order", permission: authz.ChannelRead, handler: controller.GetChannelPriorityOrder},
 	{method: http.MethodPost, path: "/priority/reorder", permission: authz.ChannelWrite, handler: controller.ReorderChannelPriority},
 	{method: http.MethodGet, path: "/", permission: authz.ChannelRead, handler: controller.GetAllChannels},
