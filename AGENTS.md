@@ -6,6 +6,11 @@ DO NOT send optional commentary
 
 This is an AI API gateway/proxy built with Go. It aggregates 40+ upstream AI providers (OpenAI, Claude, Gemini, Azure, AWS Bedrock, etc.) behind a unified API, with user management, billing, rate limiting, and an admin dashboard.
 
+## Deployment branches
+
+- Use `feat/image-tier-billing` for multi-instance deployments and `rainai` for single-instance deployments.
+- When updating shared code, commit it on `feat/image-tier-billing` first, then merge that branch into `rainai`. Preserve single-instance customizations on `rainai` and verify both branches before publishing updates.
+
 ## Tech Stack
 
 - **Backend**: Go 1.26 for the root module and `tokenkit/`, Go 1.25.1 for `relaykit/` (see each module’s `go.mod`), Gin web framework, GORM v2 ORM
