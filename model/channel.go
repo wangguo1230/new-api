@@ -66,7 +66,7 @@ type Channel struct {
 	PelicanEnabled         bool   `json:"pelican_enabled" gorm:"default:false"`
 	PelicanIntervalMinutes int    `json:"pelican_interval_minutes" gorm:"default:1440"`
 	PelicanNextAt          int64  `json:"pelican_next_at" gorm:"bigint;default:0"`
-	PelicanModels          string `json:"pelican_models" gorm:"type:text;default:''"`
+	PelicanModels          string `json:"pelican_models" gorm:"type:text"`
 
 	// cache info
 	Keys []string `json:"-" gorm:"-"`
