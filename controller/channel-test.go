@@ -896,7 +896,18 @@ func GetPublicChannelStatus(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Channel status unavailable"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "days": days, "data": data})
+	availableGroups, err := model.AvailableChannelGroups(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Channel status unavailable"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success":          true,
+		"days":             days,
+		"monitored_groups": model.MonitoredChannelGroups(),
+		"available_groups": availableGroups,
+		"data":             data,
+	})
 }
 
 func TestChannel(c *gin.Context) {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 )
 
 const channelStatusWindow = 7 * 24 * time.Hour
@@ -58,10 +59,57 @@ type PublicChannelStatus struct {
 	Name         string                      `json:"name"`
 	Type         int                         `json:"type"`
 	Model        string                      `json:"model"`
+	Groups       []string                    `json:"groups"`
 	Status       string                      `json:"status"`
 	LatencyMs    *int64                      `json:"latency_ms"`
 	Availability *float64                    `json:"availability"`
 	History      []PublicChannelStatusSample `json:"history"`
+}
+
+// splitChannelGroups turns a channel's comma-separated group list into unique names.
+func splitChannelGroups(group string) []string {
+	parts := strings.Split(group, ",")
+	groups := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+	for _, part := range parts {
+		name := strings.TrimSpace(part)
+		if name == "" {
+			continue
+		}
+		if _, dup := seen[name]; dup {
+			continue
+		}
+		seen[name] = struct{}{}
+		groups = append(groups, name)
+	}
+	return groups
+}
+
+// MonitoredChannelGroups returns the configured groups shown on the status page.
+// An empty list means all groups are monitored.
+func MonitoredChannelGroups() []string {
+	return operation_setting.NormalizeMonitoredGroups(operation_setting.GetMonitorSetting().MonitoredGroups)
+}
+
+// AvailableChannelGroups lists every group used by enabled channels.
+func AvailableChannelGroups(ctx context.Context) ([]string, error) {
+	var channels []Channel
+	if err := DB.WithContext(ctx).Select("group").Where("status = ?", common.ChannelStatusEnabled).Order("id").Find(&channels).Error; err != nil {
+		return nil, err
+	}
+	seen := make(map[string]struct{})
+	groups := make([]string, 0)
+	for _, ch := range channels {
+		for _, group := range splitChannelGroups(ch.Group) {
+			if _, dup := seen[group]; dup {
+				continue
+			}
+			seen[group] = struct{}{}
+			groups = append(groups, group)
+		}
+	}
+	slices.Sort(groups)
+	return groups, nil
 }
 
 func PublicChannelStatuses(ctx context.Context, now time.Time, days int) ([]PublicChannelStatus, error) {
@@ -70,22 +118,40 @@ func PublicChannelStatuses(ctx context.Context, now time.Time, days int) ([]Publ
 	db := DB.WithContext(ctx)
 	// Disabled channels are not monitored, so the status page only lists enabled ones.
 	var channels []Channel
-	if err := db.Select("id", "name", "type", "models").Where("status = ?", common.ChannelStatusEnabled).Order("id").Find(&channels).Error; err != nil {
+	if err := db.Select("id", "name", "type", "models", "group").Where("status = ?", common.ChannelStatusEnabled).Order("id").Find(&channels).Error; err != nil {
 		return nil, err
 	}
-	out := make([]PublicChannelStatus, len(channels))
+	monitored := MonitoredChannelGroups()
+	monitoredSet := make(map[string]struct{}, len(monitored))
+	for _, group := range monitored {
+		monitoredSet[group] = struct{}{}
+	}
+	out := make([]PublicChannelStatus, 0, len(channels))
 	byID := make(map[int]int, len(channels))
-	for i, ch := range channels {
+	for _, ch := range channels {
+		groups := splitChannelGroups(ch.Group)
+		if len(monitoredSet) > 0 {
+			matched := false
+			for _, group := range groups {
+				if _, ok := monitoredSet[group]; ok {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				continue
+			}
+		}
 		model, _, _ := strings.Cut(ch.Models, ",")
-		out[i] = PublicChannelStatus{ID: ch.Id, Name: ch.Name, Type: ch.Type, Model: strings.TrimSpace(model), Status: "unknown", History: []PublicChannelStatusSample{}}
-		byID[ch.Id] = i
+		byID[ch.Id] = len(out)
+		out = append(out, PublicChannelStatus{ID: ch.Id, Name: ch.Name, Type: ch.Type, Model: strings.TrimSpace(model), Groups: groups, Status: "unknown", History: []PublicChannelStatusSample{}})
 	}
 	rows, err := db.Model(&ChannelTestSample{}).Select("channel_id, succeeded, latency_ms").Where("tested_at BETWEEN ? AND ?", now.Add(-window).Unix(), now.Unix()).Order("tested_at DESC, id DESC").Rows()
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	counts := make([]struct{ passed, total int }, len(channels))
+	counts := make([]struct{ passed, total int }, len(out))
 	for rows.Next() {
 		var id int
 		var ok bool
