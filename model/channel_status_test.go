@@ -125,7 +125,7 @@ func TestBatchSetChannelTagDatabaseMatrix(t *testing.T) {
 
 func TestPublicChannelStatusDatabaseMatrix(t *testing.T) {
 	runChannelDatabaseMatrix(t, "public_status_test_", func(t *testing.T, db *gorm.DB) {
-		channels := []Channel{{Name: "A", Models: "first,second", Status: common.ChannelStatusEnabled}, {Name: "B", Status: common.ChannelStatusAutoDisabled}, {Name: "C", Status: common.ChannelStatusEnabled}}
+		channels := []Channel{{Name: "A", Models: "first,second", Status: common.ChannelStatusEnabled}, {Name: "B", Status: common.ChannelStatusAutoDisabled}, {Name: "C", Status: common.ChannelStatusEnabled}, {Name: "D", Status: common.ChannelStatusManuallyDisabled}}
 		require.NoError(t, db.Create(&channels).Error)
 		t.Cleanup(func() { assert.NoError(t, db.Migrator().DropTable(&ChannelTestSample{})) })
 		require.NoError(t, db.AutoMigrate(&ChannelTestSample{}))
@@ -140,7 +140,7 @@ func TestPublicChannelStatusDatabaseMatrix(t *testing.T) {
 		require.NoError(t, db.AutoMigrate(&ChannelTestSample{}))
 		data, err := PublicChannelStatuses(t.Context(), now, 7)
 		require.NoError(t, err)
-		require.Len(t, data, 3)
+		require.Len(t, data, 2)
 		assert.Equal(t, "unhealthy", data[0].Status)
 		assert.Equal(t, "first", data[0].Model)
 		require.NotNil(t, data[0].Availability)
@@ -152,11 +152,11 @@ func TestPublicChannelStatusDatabaseMatrix(t *testing.T) {
 		assert.EqualValues(t, 2, data[0].History[0].LatencyMs)
 		assert.False(t, data[0].History[59].Succeeded)
 		assert.EqualValues(t, 61, data[0].History[59].LatencyMs)
-		assert.Equal(t, "disabled", data[1].Status)
-		assert.Equal(t, "unknown", data[2].Status)
-		assert.Equal(t, []PublicChannelStatusSample{}, data[2].History)
-		assert.Nil(t, data[2].Availability)
-		assert.Nil(t, data[2].LatencyMs)
+		assert.Equal(t, "C", data[1].Name)
+		assert.Equal(t, "unknown", data[1].Status)
+		assert.Equal(t, []PublicChannelStatusSample{}, data[1].History)
+		assert.Nil(t, data[1].Availability)
+		assert.Nil(t, data[1].LatencyMs)
 		RecordChannelTest(channels[0].Id, true, 12)
 		data, err = PublicChannelStatuses(t.Context(), time.Now(), 30)
 		require.NoError(t, err)
