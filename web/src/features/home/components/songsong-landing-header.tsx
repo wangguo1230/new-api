@@ -1,4 +1,4 @@
-/*
+﻿/*
 Copyright (C) 2023-2026 QuantumNous
 
 This program is free software: you can redistribute it and/or modify
@@ -22,6 +22,10 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { LanguageSwitcher } from '@/components/language-switcher'
+import { NotificationPopover } from '@/components/notification-popover'
+import { ThemeSwitch } from '@/components/theme-switch'
+import { useNotifications } from '@/hooks/use-notifications'
 import { cn } from '@/lib/utils'
 
 interface SongsongLandingHeaderProps {
@@ -30,21 +34,16 @@ interface SongsongLandingHeaderProps {
 
 export function SongsongLandingHeader(props: SongsongLandingHeaderProps) {
   const { t } = useTranslation()
+  const notifications = useNotifications()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
-  const primaryHref = props.isAuthenticated ? '/dashboard' : '/sign-up'
+  const primaryHref = props.isAuthenticated ? '/dashboard' : '/sign-in'
   const primaryLabel = props.isAuthenticated
     ? t('Go to Dashboard')
-    : t('Get Started')
-  const links = [
-    { href: '#models', label: t('Models'), number: '01' },
-    { href: '#integration', label: t('How It Works'), number: '02' },
-    { href: '#services', label: t('Core Features'), number: '03' },
-    { href: '#about', label: t('About'), number: '04' },
-  ]
+    : t('Sign in')
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 40)
+    const onScroll = () => setScrolled(window.scrollY > 32)
     onScroll()
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
@@ -61,32 +60,50 @@ export function SongsongLandingHeader(props: SongsongLandingHeaderProps) {
     <>
       <header className={cn('ss-header', scrolled && 'is-scrolled')}>
         <Link to='/' className='ss-brand' aria-label='songsong 松松'>
-          <span>
-            songsong<sup>™</sup>
+          <span className='ss-brand-mark' aria-hidden='true'>
+            <img src='/songsong-icon.png' alt='' width={34} height={34} />
           </span>
-          <small>松松</small>
+          <span className='ss-brand-name'>
+            songsong<small>松松</small>
+          </span>
         </Link>
 
         <nav className='ss-desktop-nav' aria-label='songsong 松松'>
-          {links.map((link) => (
-            <a key={link.href} href={link.href}>
-              {link.label} <sup>{link.number}</sup>
-            </a>
-          ))}
+          <a href='#top' className='is-active'>
+            {t('Home')}
+          </a>
+          <Link to='/dashboard'>{t('Console')}</Link>
+          <Link to='/pricing'>{t('Models')}</Link>
+          <Link to='/rankings'>{t('Rankings')}</Link>
+          <a href='#services'>{t('Core Features')}</a>
+          <a href='#integration'>{t('How It Works')}</a>
+          <a href='#about'>{t('About')}</a>
         </nav>
 
         <div className='ss-header-actions'>
-          {!props.isAuthenticated && (
-            <Link to='/sign-in' className='ss-sign-in'>
-              {t('Sign in')}
-            </Link>
-          )}
+          <span className='ss-header-status'>
+            <i aria-hidden='true' /> API ONLINE
+          </span>
+          <div className='ss-header-tools'>
+            <LanguageSwitcher />
+            <ThemeSwitch />
+            <NotificationPopover
+              open={notifications.popoverOpen}
+              onOpenChange={notifications.setPopoverOpen}
+              unreadCount={notifications.unreadCount}
+              activeTab={notifications.activeTab}
+              onTabChange={notifications.setActiveTab}
+              notice={notifications.notice}
+              announcements={notifications.announcements}
+              loading={notifications.loading}
+            />
+          </div>
           <Button
-            className='ss-orange-button'
+            className='ss-primary-button ss-header-button'
             render={<Link to={primaryHref} />}
           >
-            <span className='ss-live-dot' aria-hidden='true' />
             {primaryLabel}
+            <ArrowUpRight aria-hidden='true' />
           </Button>
           <Button
             type='button'
@@ -109,51 +126,43 @@ export function SongsongLandingHeader(props: SongsongLandingHeaderProps) {
         aria-hidden={!mobileOpen}
       >
         <nav aria-label='songsong 松松'>
-          {links.map((link) => (
-            <a
-              key={link.href}
-              href={link.href}
-              tabIndex={mobileOpen ? 0 : -1}
-              onClick={() => setMobileOpen(false)}
-            >
-              <span>{link.label}</span>
-              <sup>{link.number}</sup>
-            </a>
-          ))}
+          <a href='#top' onClick={() => setMobileOpen(false)}>
+            <span>{t('Home')}</span>
+            <ArrowUpRight aria-hidden='true' />
+          </a>
+          <Link to='/dashboard' onClick={() => setMobileOpen(false)}>
+            <span>{t('Console')}</span>
+            <ArrowUpRight aria-hidden='true' />
+          </Link>
+          <Link to='/pricing' onClick={() => setMobileOpen(false)}>
+            <span>{t('Models')}</span>
+            <ArrowUpRight aria-hidden='true' />
+          </Link>
+          <Link to='/rankings' onClick={() => setMobileOpen(false)}>
+            <span>{t('Rankings')}</span>
+            <ArrowUpRight aria-hidden='true' />
+          </Link>
+          <a href='#services' onClick={() => setMobileOpen(false)}>
+            <span>{t('Core Features')}</span>
+            <ArrowUpRight aria-hidden='true' />
+          </a>
+          <a href='#integration' onClick={() => setMobileOpen(false)}>
+            <span>{t('How It Works')}</span>
+            <ArrowUpRight aria-hidden='true' />
+          </a>
+          <a href='#about' onClick={() => setMobileOpen(false)}>
+            <span>{t('About')}</span>
+            <ArrowUpRight aria-hidden='true' />
+          </a>
         </nav>
         <Button
-          className='ss-orange-button'
+          className='ss-primary-button ss-primary-button--large'
           render={<Link to={primaryHref} />}
           tabIndex={mobileOpen ? 0 : -1}
           onClick={() => setMobileOpen(false)}
         >
           {primaryLabel}
-          <ArrowUpRight />
-        </Button>
-      </div>
-
-      <div
-        className={cn('ss-floating-actions', scrolled && 'is-visible')}
-        aria-hidden={!scrolled}
-      >
-        <Button
-          type='button'
-          variant='ghost'
-          size='icon'
-          aria-label={t('Toggle navigation menu')}
-          aria-expanded={mobileOpen}
-          tabIndex={scrolled ? 0 : -1}
-          onClick={() => setMobileOpen((open) => !open)}
-        >
-          {mobileOpen ? <X /> : <Menu />}
-        </Button>
-        <Button
-          className='ss-orange-button'
-          render={<Link to={primaryHref} />}
-          tabIndex={scrolled ? 0 : -1}
-        >
-          <span className='ss-live-dot' aria-hidden='true' />
-          {primaryLabel}
+          <ArrowUpRight aria-hidden='true' />
         </Button>
       </div>
     </>

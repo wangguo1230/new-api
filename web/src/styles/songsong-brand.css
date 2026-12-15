@@ -17,15 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 /* Flowing gradient wordmark for the console brand, sharing the home hero's
- * orange-to-ink palette and motion. */
+ * indigo-to-teal palette and motion. */
 .ss-brand-wordmark {
   background: linear-gradient(
     110deg,
-    #ff8a5c 0%,
-    #d7a897 28%,
-    #809dad 56%,
-    #1e3445 82%,
-    #0a0a0a 100%
+    #5146d9 0%,
+    #3564e8 34%,
+    #2f8fd8 62%,
+    #15b8aa 100%
   );
   background-position: 0% 50%;
   background-size: 220% 100%;
@@ -34,6 +33,17 @@ For commercial licensing, please contact support@quantumnous.com
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   animation: ss-brand-flow 7s ease-in-out infinite alternate;
+}
+
+/* 深色背景下整体提亮，避免渐变尾部发暗看不清 */
+.dark .ss-brand-wordmark {
+  background-image: linear-gradient(
+    110deg,
+    #a5a0ff 0%,
+    #7da9ff 34%,
+    #63c5e8 62%,
+    #2dd4bf 100%
+  );
 }
 
 @keyframes ss-brand-flow {

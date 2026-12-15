@@ -1,4 +1,4 @@
-/*
+﻿/*
 Copyright (C) 2023-2026 QuantumNous
 
 This program is free software: you can redistribute it and/or modify
@@ -35,8 +35,14 @@ export function SignIn() {
 
   return (
     <div className='songsong-landing songsong-signin'>
+      <i className='ss-signin-orb ss-signin-orb--one' aria-hidden='true' />
+      <i className='ss-signin-orb ss-signin-orb--two' aria-hidden='true' />
+      <i className='ss-signin-beam' aria-hidden='true' />
       <header className='ss-signin-header'>
         <Link to='/' className='ss-brand' aria-label='songsong 松松'>
+          <span className='ss-brand-mark' aria-hidden='true'>
+            <img src='/songsong-icon.png' alt='' width={34} height={34} />
+          </span>
           <span>
             songsong<sup>™</sup>
           </span>

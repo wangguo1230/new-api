@@ -56,6 +56,37 @@ func GetLatestReconcileSnapshot(channelId int) (*ChannelReconcileSnapshot, error
 	return &snapshot, nil
 }
 
+// GetEarliestReconcileSnapshotAfter returns the oldest snapshot captured at or
+// after the timestamp. It lets the daily ledger fall back to a partial-day
+// baseline when the process started after midnight.
+func GetEarliestReconcileSnapshotAfter(channelId int, timestamp int64) (*ChannelReconcileSnapshot, error) {
+	var snapshot ChannelReconcileSnapshot
+	err := DB.Where("channel_id = ? AND captured_at >= ?", channelId, timestamp).
+		Order("captured_at ASC").
+		First(&snapshot).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &snapshot, nil
+}
+
+// GetReconcileSnapshotsBetween returns the snapshots captured inside
+// [startTs, endTs], oldest first. It is used to detect upstream usage resets
+// (for example after an API key replacement).
+func GetReconcileSnapshotsBetween(channelId int, startTs, endTs int64) ([]*ChannelReconcileSnapshot, error) {
+	var snapshots []*ChannelReconcileSnapshot
+	err := DB.Where("channel_id = ? AND captured_at >= ? AND captured_at <= ?", channelId, startTs, endTs).
+		Order("captured_at ASC").
+		Find(&snapshots).Error
+	if err != nil {
+		return nil, err
+	}
+	return snapshots, nil
+}
+
 func GetReconcileSnapshotBounds(channelId int) (oldest int64, newest int64, ok bool, err error) {
 	var bounds struct {
 		Oldest *int64

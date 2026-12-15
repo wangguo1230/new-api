@@ -37,7 +37,12 @@ it('shows the latest 60 actual checks in order and preserves zero availability',
           status: 'unhealthy',
           availability: 0,
           latency_ms: 12,
-          history: [false, ...Array(59).fill(true), false],
+          history: [
+            { succeeded: false, latency_ms: 900 },
+            ...Array(58).fill({ succeeded: true, latency_ms: 120 }),
+            { succeeded: true, latency_ms: 5000 },
+            { succeeded: false, latency_ms: 800 },
+          ],
         },
       ],
     },
@@ -49,19 +54,46 @@ it('shows the latest 60 actual checks in order and preserves zero availability',
   expect(screen.getByText('0')).toBeVisible()
   expect(screen.getByText('%')).toBeVisible()
   const history = within(screen.getByRole('figure'))
-  expect(history.getAllByTitle('Healthy')).toHaveLength(59)
-  expect(history.getAllByTitle(/Healthy|Unhealthy/).at(-1)).toHaveAttribute(
+  expect(history.getAllByTitle(/^Healthy · /)).toHaveLength(58)
+  expect(history.getByTitle('Slow · 5,000 ms')).toBeVisible()
+  expect(history.getAllByTitle(/Healthy|Slow|Unhealthy/).at(-1)).toHaveAttribute(
     'title',
-    'Unhealthy'
+    'Unhealthy · 800 ms'
   )
   expect(history.getByText('Past')).toBeVisible()
   expect(history.getByText('Now')).toBeVisible()
 })
 
+it('renders healthy, slow and failed samples as equal-height bars', () => {
+  render(
+    <ChannelStatusCard
+      days={7}
+      channel={{
+        id: 1,
+        name: 'East',
+        status: 'healthy',
+        latency_ms: 45,
+        history: [
+          { succeeded: true, latency_ms: 100 },
+          { succeeded: true, latency_ms: 5000 },
+          { succeeded: false, latency_ms: 800 },
+        ],
+      }}
+    />
+  )
+  const bars = within(screen.getByRole('figure')).getAllByTitle(
+    /Healthy|Slow|Unhealthy/
+  )
+  expect(bars).toHaveLength(3)
+  expect(bars[0]).toHaveClass('bg-emerald-500', 'h-full')
+  expect(bars[1]).toHaveClass('bg-amber-400', 'h-full')
+  expect(bars[2]).toHaveClass('bg-rose-500', 'h-full')
+})
+
 it('keeps a single sample narrow and does not use conversation latency as PING', () => {
-  render(<ChannelStatusCard days={7} channel={{ id: 1, name: 'East', status: 'healthy', latency_ms: 45, history: [true] }} />)
+  render(<ChannelStatusCard days={7} channel={{ id: 1, name: 'East', status: 'healthy', latency_ms: 45, history: [{ succeeded: true, latency_ms: 45 }] }} />)
   expect(screen.getByText('Endpoint PING').parentElement).toHaveTextContent('Not collected')
-  const sample = within(screen.getByRole('figure')).getByTitle('Healthy')
+  const sample = within(screen.getByRole('figure')).getByTitle('Healthy · 45 ms')
   expect(sample.parentElement).toHaveClass('grid-cols-[repeat(60,minmax(0,1fr))]')
   expect(sample.parentElement?.children).toHaveLength(1)
 })

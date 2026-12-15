@@ -18,6 +18,13 @@ import { cn } from '@/lib/utils'
 
 const DAY_OPTIONS = [7, 15, 30] as const
 const REFRESH_OPTIONS = [30, 60, 120] as const
+// Probes that succeed but take longer than this are treated as degraded (yellow).
+const SLOW_LATENCY_MS = 2000
+
+const sample = z.object({
+  succeeded: z.boolean(),
+  latency_ms: z.number().nonnegative().nullish().catch(null),
+})
 
 const channel = z.object({
   id: z.union([z.number(), z.string()]),
@@ -29,7 +36,7 @@ const channel = z.object({
     .catch('unknown'),
   latency_ms: z.number().nonnegative().nullish().catch(null),
   availability: z.number().min(0).max(100).nullable().optional(),
-  history: z.array(z.boolean()).nullish(),
+  history: z.array(sample).nullish(),
 })
 const response = z.object({
   success: z.literal(true),
@@ -42,6 +49,12 @@ const STATUS_TONES = {
   unhealthy: 'bg-rose-50 text-rose-700 ring-rose-600/20',
   disabled: 'bg-neutral-100 text-neutral-600 ring-neutral-400/30',
   unknown: 'bg-amber-50 text-amber-700 ring-amber-600/20',
+} as const
+
+const SAMPLE_TONES = {
+  healthy: 'bg-emerald-500',
+  slow: 'bg-amber-400',
+  unhealthy: 'bg-rose-500',
 } as const
 
 const PROVIDER_TONES: Record<number, string> = {
@@ -91,6 +104,7 @@ export function ChannelStatusCard(props: {
   const { channel: item, days } = props
   const labels = {
     healthy: t('Healthy'),
+    slow: t('Slow'),
     unhealthy: t('Unhealthy'),
     unknown: t('Unknown'),
     disabled: t('Disabled'),
@@ -166,18 +180,27 @@ export function ChannelStatusCard(props: {
         {recent.length ? (
           <>
             <div className='grid h-4 grid-cols-[repeat(60,minmax(0,1fr))] items-end gap-px'>
-              {recent.map((ok, index) => (
-                <span
-                  // These fixed chart positions have no sample IDs in the API.
-                  // oxlint-disable-next-line react/no-array-index-key
-                  key={index}
-                  title={ok ? labels.healthy : labels.unhealthy}
-                  className={cn(
-                    'rounded-[2px]',
-                    ok ? 'h-full bg-emerald-500' : 'h-1/2 bg-rose-500'
-                  )}
-                />
-              ))}
+              {recent.map((item, index) => {
+                let state: keyof typeof SAMPLE_TONES = 'healthy'
+                if (!item.succeeded) {
+                  state = 'unhealthy'
+                } else if ((item.latency_ms ?? 0) > SLOW_LATENCY_MS) {
+                  state = 'slow'
+                }
+                const detail =
+                  item.latency_ms == null
+                    ? labels[state]
+                    : `${labels[state]} · ${formatNumber(item.latency_ms, locale)} ms`
+                return (
+                  <span
+                    // These fixed chart positions have no sample IDs in the API.
+                    // oxlint-disable-next-line react/no-array-index-key
+                    key={index}
+                    title={detail}
+                    className={cn('h-full rounded-[2px]', SAMPLE_TONES[state])}
+                  />
+                )
+              })}
             </div>
             <div className='text-muted-foreground mt-1 flex justify-between text-[10px] tracking-widest uppercase'>
               <span>{t('Past')}</span>

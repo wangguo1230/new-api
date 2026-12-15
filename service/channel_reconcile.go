@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
@@ -31,11 +33,17 @@ const (
 	ReconcileStatusUnavailable = "unavailable"
 
 	reconcileSnapshotRetentionDefault = 400
-	reconcileRealtimeWindowSeconds    = 300
+	reconcileRealtimeWindowSeconds    = 300 // period end must be this recent to count as live
 	reconcileSnapshotMinInterval      = 60
 	reconcileConcurrencyLimit         = 5
 
 	reconcileTimeFormat = "2006-01-02"
+
+	// reconcileDayBoundaryTolerance is how far a snapshot may sit from a day
+	// boundary and still anchor that day. The counter delta between two readings
+	// is exact; a snapshot this close to midnight only moves a few minutes of
+	// usage into the neighbouring day.
+	reconcileDayBoundaryTolerance = 10 * time.Minute
 )
 
 const (
@@ -43,11 +51,12 @@ const (
 	reconcileReasonNoEndSnapshot   = "No snapshot at the end of the period"
 	reconcileReasonUsageDecreased  = "Upstream cumulative usage decreased; the key may have been replaced"
 	reconcileReasonEstimated       = "Estimated from cumulative usage snapshots; accuracy depends on the snapshot interval"
+	reconcileReasonPartialDay      = "Estimated from the first snapshot of the day; usage before it is missing"
 	reconcileReasonRequestFailed   = "Upstream request failed"
 	reconcileReasonUnknownUpstream = "Upstream type could not be detected"
 	reconcileReasonMissingKey      = "Missing API key"
 
-	reconcileNoteNewAPI  = "Upstream cost for New API is estimated from cumulative usage snapshots; accuracy depends on the snapshot interval"
+	reconcileNoteNewAPI  = "Upstream cost for New API is the cumulative usage counter delta between snapshots. A day whose boundary snapshot is within 10 minutes of midnight is exact; otherwise it is estimated"
 	reconcileNoteSub2API = "Upstream cost for Sub2API is exact, based on actual_cost from the upstream usage API"
 )
 
@@ -126,7 +135,7 @@ type ReconcileCaptureResult struct {
 }
 
 func GetReconcileLocation() *time.Location {
-	name := common.GetEnvOrDefaultString("CHANNEL_RECONCILE_TIMEZONE", "Asia/Shanghai")
+	name := strings.TrimSpace(common.GetEnvOrDefaultString("CHANNEL_RECONCILE_TIMEZONE", "Asia/Shanghai"))
 	location, err := time.LoadLocation(name)
 	if err != nil {
 		return time.FixedZone("CST", 8*3600)
@@ -339,8 +348,8 @@ func CleanupChannelReconcileSnapshots(retentionDays int) (int64, error) {
 
 // FetchSub2APIDailyChunked fetches upstream cost in windows of at most maxDays
 // (default 90) and merges the daily usage by date. Both window ends are
-// inclusive. The total is the sum of each window's model_stats cost, so it
-// stays consistent with a single-request total for the whole range.
+// inclusive. The total is the sum of each window's in-range daily cost, so
+// long ranges never re-add the key's cumulative usage.
 func FetchSub2APIDailyChunked(channel *model.Channel, startDate, endDate, timezone string, maxDays int) (float64, *float64, map[string]float64, error) {
 	start, err := time.Parse(reconcileTimeFormat, startDate)
 	if err != nil {
@@ -478,19 +487,32 @@ func resolveNewAPIUpstreamCost(channel *model.Channel, period ReconcilePeriod, n
 	var endSnapshot *model.ChannelReconcileSnapshot
 	balance := startSnapshot.BalanceUsd
 	if period.End >= now.Unix()-reconcileRealtimeWindowSeconds {
-		usage, err := FetchNewAPIUsage(channel)
-		if err != nil {
-			return nil, nil, ReconcileStatusUnavailable, reconcileReasonRequestFailed
+		// Prefer a snapshot captured after the period start that is still fresh,
+		// so opening the ledger does not fire another burst at a rate-limited
+		// upstream. Fall back to a live read only when the snapshot is stale.
+		latest, latestErr := model.GetLatestReconcileSnapshot(channel.Id)
+		if latestErr != nil {
+			common.SysError(common.LogText("failed to read latest reconcile snapshot: channel_id=%d error=%v", channel.Id, latestErr))
+			latest = nil
 		}
-		endSnapshot = &model.ChannelReconcileSnapshot{
-			ChannelId:              channel.Id,
-			UpstreamType:           ReconcileUpstreamNewAPI,
-			UpstreamTotalUsedQuota: usage.TotalUsedQuota,
-			QuotaPerUnit:           usage.QuotaPerUnit,
-			BalanceUsd:             usage.BalanceUsd,
+		if latest != nil && latest.CapturedAt > startSnapshot.CapturedAt && now.Unix()-latest.CapturedAt <= reconcileSnapshotFreshWindowSeconds() {
+			endSnapshot = latest
+		} else {
+			usage, err := FetchNewAPIUsage(channel)
+			if err != nil {
+				return nil, nil, ReconcileStatusUnavailable, reconcileReasonRequestFailed
+			}
+			endSnapshot = &model.ChannelReconcileSnapshot{
+				ChannelId:              channel.Id,
+				UpstreamType:           ReconcileUpstreamNewAPI,
+				CapturedAt:             common.GetTimestamp(),
+				UpstreamTotalUsedQuota: usage.TotalUsedQuota,
+				QuotaPerUnit:           usage.QuotaPerUnit,
+				BalanceUsd:             usage.BalanceUsd,
+			}
+			saveNewAPIReconcileSnapshotIfDue(channel, usage)
 		}
-		balance = usage.BalanceUsd
-		saveNewAPIReconcileSnapshotIfDue(channel, usage)
+		balance = endSnapshot.BalanceUsd
 	} else {
 		endSnapshot, err = model.GetReconcileSnapshotAtOrBefore(channel.Id, period.End)
 		if err != nil {
@@ -503,11 +525,29 @@ func resolveNewAPIUpstreamCost(channel *model.Channel, period ReconcilePeriod, n
 		balance = endSnapshot.BalanceUsd
 	}
 
-	cost, ok := newAPIUsageDelta(startSnapshot, endSnapshot)
+	cost, reset, ok := newAPIUsageDeltaWithResets(channel.Id, startSnapshot, endSnapshot)
 	if !ok {
 		return nil, balance, ReconcileStatusUnavailable, reconcileReasonUsageDecreased
 	}
-	return &cost, balance, ReconcileStatusEstimated, reconcileReasonEstimated
+	if reset {
+		return &cost, balance, ReconcileStatusEstimated, reconcileReasonUsageDecreased
+	}
+	status, reason := newAPIReconcileStatus(period, startSnapshot.CapturedAt, endSnapshot.CapturedAt)
+	return &cost, balance, status, reason
+}
+
+// newAPIReconcileStatus marks a New API period exact when both counter readings
+// sit within the day-boundary tolerance. A reading further away still yields a
+// real delta, but up to one snapshot interval of usage may belong to the
+// neighbouring day, so the period is reported as estimated.
+func newAPIReconcileStatus(period ReconcilePeriod, startCapturedAt, endCapturedAt int64) (string, string) {
+	tolerance := int64(reconcileDayBoundaryTolerance.Seconds())
+	startGap := period.Start - startCapturedAt
+	endGap := period.End - endCapturedAt
+	if startGap >= 0 && endGap >= 0 && startGap <= tolerance && endGap <= tolerance {
+		return ReconcileStatusExact, ""
+	}
+	return ReconcileStatusEstimated, reconcileReasonEstimated
 }
 
 func resolveSub2APIUpstreamCost(channel *model.Channel, period ReconcilePeriod, loc *time.Location) (*float64, *float64, error) {
@@ -539,6 +579,7 @@ func captureChannelReconcileSnapshot(channel *model.Channel, today string, loc *
 		return errors.New("channel is missing key")
 	}
 	capturedAt := common.GetTimestamp()
+	recordChannelKeyFingerprint(channel, capturedAt)
 	upstreamType, err := DetectUpstreamType(channel)
 	if err != nil {
 		return err
@@ -558,6 +599,35 @@ func captureChannelReconcileSnapshot(channel *model.Channel, today string, loc *
 		return createSub2APIReconcileSnapshot(channel.Id, usage, capturedAt)
 	default:
 		return fmt.Errorf("unsupported upstream type %q", upstreamType)
+	}
+}
+
+// reconcileKeyFingerprint identifies an upstream key without storing it. The
+// masked form is safe to show in the console.
+func reconcileKeyFingerprint(key string) (string, string) {
+	trimmed := strings.TrimSpace(key)
+	if trimmed == "" {
+		return "", ""
+	}
+	sum := sha256.Sum256([]byte(trimmed))
+	fingerprint := hex.EncodeToString(sum[:8])
+	masked := trimmed
+	if len(masked) > 12 {
+		masked = masked[:6] + "..." + masked[len(masked)-4:]
+	}
+	return fingerprint, masked
+}
+
+func recordChannelKeyFingerprint(channel *model.Channel, at int64) {
+	if channel == nil {
+		return
+	}
+	fingerprint, masked := reconcileKeyFingerprint(channel.Key)
+	if fingerprint == "" {
+		return
+	}
+	if err := model.RecordChannelReconcileKey(channel.Id, fingerprint, masked, at); err != nil {
+		common.SysError(common.LogText("failed to record reconcile key fingerprint: channel_id=%d error=%v", channel.Id, err))
 	}
 }
 
@@ -624,6 +694,33 @@ func newAPIUsageDelta(startSnapshot, endSnapshot *model.ChannelReconcileSnapshot
 		unit = common.QuotaPerUnit
 	}
 	return (endSnapshot.UpstreamTotalUsedQuota - startSnapshot.UpstreamTotalUsedQuota) / unit, true
+}
+
+// newAPIUsageDeltaWithResets measures usage between two snapshots and restarts
+// the baseline at the newest reset point in between. Replacing an upstream key
+// resets its cumulative counter, which would otherwise make the delta invalid.
+func newAPIUsageDeltaWithResets(channelId int, startSnapshot, endSnapshot *model.ChannelReconcileSnapshot) (cost float64, reset bool, ok bool) {
+	if startSnapshot == nil || endSnapshot == nil {
+		return 0, false, false
+	}
+	baseline := startSnapshot
+	if endSnapshot.CapturedAt > startSnapshot.CapturedAt {
+		snapshots, err := model.GetReconcileSnapshotsBetween(channelId, startSnapshot.CapturedAt+1, endSnapshot.CapturedAt)
+		if err == nil {
+			previous := startSnapshot
+			for _, snapshot := range snapshots {
+				if snapshot.UpstreamTotalUsedQuota < previous.UpstreamTotalUsedQuota {
+					baseline = snapshot
+				}
+				previous = snapshot
+			}
+		}
+	}
+	cost, ok = newAPIUsageDelta(baseline, endSnapshot)
+	if !ok {
+		return 0, false, false
+	}
+	return cost, baseline != startSnapshot, true
 }
 
 func buildNewAPIReconcileDaily(channel *model.Channel, dates []string, now time.Time, loc *time.Location) map[string]float64 {

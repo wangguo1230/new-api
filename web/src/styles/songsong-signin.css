@@ -1,12 +1,13 @@
+/* songsong 登录/注册页 — 冷白 + 蓝青渐变，与首页 songsong-landing.css 同一套视觉语言 */
 .songsong-signin {
-  --primary: #ff4b18;
+  --primary: #3564e8;
   --primary-foreground: #fff;
-  --background: #111110;
-  --foreground: #f4f3ef;
-  --muted-foreground: #9a9a94;
-  --border: rgb(255 255 255 / 0.14);
-  --input: rgb(255 255 255 / 0.16);
-  --ring: #ff4b18;
+  --background: #f6f9ff;
+  --foreground: #12233f;
+  --muted-foreground: #64728b;
+  --border: rgb(20 50 120 / 0.1);
+  --input: rgb(20 50 120 / 0.18);
+  --ring: #3564e8;
   display: flex;
   min-height: 100svh;
   flex-direction: column;
@@ -14,37 +15,121 @@
   isolation: isolate;
 }
 
+/* 复用首页大气层背景：极光、扫光、粒子、网格、光团，但收敛到屏幕范围内 */
 .songsong-signin::before {
   position: fixed;
-  z-index: -1;
-  top: -24vw;
-  left: -14vw;
-  width: 64vw;
-  height: 64vw;
-  border: 1px solid rgb(255 255 255 / 0.055);
-  border-radius: 50%;
-  box-shadow:
-    0 0 0 8vw rgb(255 255 255 / 0.012),
-    0 0 0 16vw rgb(255 255 255 / 0.01);
+  z-index: -3;
+  inset: 0;
+  background-image:
+    linear-gradient(rgb(86 122 190 / 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(86 122 190 / 0.045) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(
+    ellipse 90% 80% at 50% 20%,
+    #000 8%,
+    transparent 78%
+  );
   content: '';
   pointer-events: none;
+  animation: ss-grid-drift 22s linear infinite;
+}
+
+.songsong-signin::after {
+  position: fixed;
+  z-index: -2;
+  top: -30vh;
+  left: 50%;
+  width: 150vw;
+  height: 90vh;
+  translate: -50% 0;
+  background:
+    radial-gradient(
+      ellipse 42% 50% at 30% 50%,
+      rgb(88 132 255 / 0.18),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 40% 46% at 70% 40%,
+      rgb(58 210 208 / 0.16),
+      transparent 74%
+    ),
+    radial-gradient(
+      ellipse 36% 44% at 52% 70%,
+      rgb(148 116 255 / 0.1),
+      transparent 76%
+    );
+  filter: blur(40px);
+  content: '';
+  pointer-events: none;
+  animation: ss-aurora-drift 26s ease-in-out infinite alternate;
+}
+
+.ss-signin-orb {
+  position: fixed;
+  z-index: -1;
+  width: 560px;
+  height: 560px;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: ss-orb-float 16s ease-in-out infinite alternate;
+}
+
+.ss-signin-orb--one {
+  top: -180px;
+  left: -160px;
+  background: radial-gradient(circle, rgb(64 128 248 / 0.14), transparent 70%);
+}
+
+.ss-signin-orb--two {
+  right: -200px;
+  bottom: -160px;
+  background: radial-gradient(circle, rgb(29 190 174 / 0.14), transparent 70%);
+  animation-delay: -8s;
+}
+
+.ss-signin-beam {
+  position: fixed;
+  z-index: -1;
+  top: 0;
+  left: -18%;
+  width: 30%;
+  height: 100vh;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(116 178 255 / 0.1) 45%,
+    rgb(110 238 224 / 0.08) 60%,
+    transparent 100%
+  );
+  filter: blur(24px);
+  transform: rotate(14deg);
+  pointer-events: none;
+  animation: ss-beam-sweep 20s ease-in-out infinite;
 }
 
 .ss-signin-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 28px 40px;
-  border-bottom: 1px solid var(--ss-line);
+  padding: 24px 40px;
+  border-bottom: 1px solid rgb(20 50 120 / 0.06);
 }
 
 .ss-signin-home {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: rgb(255 255 255 / 0.68);
-  font-size: 11px;
-  transition: color 180ms ease;
+  padding: 7px 14px;
+  border: 1px solid rgb(20 50 120 / 0.1);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.66);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  backdrop-filter: blur(8px);
+  transition:
+    color 180ms ease,
+    border-color 180ms ease,
+    background 180ms ease;
 }
 
 .ss-signin-home svg {
@@ -53,7 +138,9 @@
 }
 
 .ss-signin-home:hover {
-  color: #fff;
+  border-color: rgb(53 100 232 / 0.32);
+  background: #fff;
+  color: var(--primary);
 }
 
 .ss-signin-home:hover svg {
@@ -69,7 +156,7 @@
   align-items: center;
   gap: clamp(64px, 10vw, 160px);
   margin: 0 auto;
-  padding: 72px 64px 80px;
+  padding: 64px 64px 72px;
 }
 
 .ss-signin-intro {
@@ -81,11 +168,11 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 0 30px;
-  color: var(--ss-muted);
-  font-size: 10px;
+  margin: 0 0 26px;
+  color: var(--muted-foreground);
+  font-size: 11px;
   font-weight: 550;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.2em;
   text-transform: uppercase;
 }
 
@@ -93,8 +180,8 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--ss-orange);
-  box-shadow: 0 0 0 4px rgb(255 75 24 / 0.12);
+  background: linear-gradient(135deg, #3b82f6, #22d3ee);
+  box-shadow: 0 0 0 4px rgb(53 100 232 / 0.12);
 }
 
 .ss-signin-intro h1 {
@@ -103,39 +190,46 @@
   padding-right: 0.08em;
   background: linear-gradient(
     110deg,
-    #ff8a5c 0%,
-    #d7a897 28%,
-    #809dad 56%,
-    #1e3445 82%,
-    #0a0a0a 100%
+    #12233f 0%,
+    #12233f 36%,
+    #3564e8 60%,
+    #15b8aa 100%
   );
   background-position: 0% 50%;
   background-size: 220% 100%;
   background-clip: text;
   color: transparent;
-  font-size: clamp(58px, 7.2vw, 112px);
-  font-weight: 520;
-  letter-spacing: -0.075em;
-  line-height: 0.92;
+  font-size: clamp(58px, 7.2vw, 108px);
+  font-weight: 540;
+  letter-spacing: -0.06em;
+  line-height: 0.98;
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
-  animation: ss-signin-wordmark 7s ease-in-out infinite alternate;
+  animation: ss-signin-wordmark 9s ease-in-out infinite alternate;
 }
 
 .ss-signin-description {
-  max-width: 390px;
-  margin: 32px 0 0;
-  color: var(--ss-muted);
+  max-width: 420px;
+  margin: 28px 0 0;
+  color: var(--muted-foreground);
   font-size: 14px;
-  line-height: 1.7;
+  line-height: 1.8;
 }
 
 .ss-signin-panel {
   position: relative;
-  padding: 34px;
-  border: 1px solid var(--ss-line);
-  background: rgb(17 17 16 / 0.86);
-  box-shadow: 0 30px 100px rgb(0 0 0 / 0.26);
+  padding: 32px;
+  border: 1px solid rgb(255 255 255 / 0.7);
+  border-radius: 22px;
+  background: linear-gradient(
+    175deg,
+    rgb(255 255 255 / 0.86),
+    rgb(255 255 255 / 0.7)
+  );
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.9) inset,
+    0 20px 60px -24px rgb(53 100 232 / 0.18),
+    0 40px 90px -50px rgb(20 50 120 / 0.18);
   backdrop-filter: blur(18px);
   animation: ss-signin-reveal 700ms 100ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -143,10 +237,11 @@
 .ss-signin-panel::before {
   position: absolute;
   top: -1px;
-  left: -1px;
-  width: 58px;
+  left: 28px;
+  width: 64px;
   height: 2px;
-  background: var(--ss-orange);
+  border-radius: 0 0 4px 4px;
+  background: linear-gradient(90deg, #3564e8, #22d3ee);
   content: '';
 }
 
@@ -155,119 +250,139 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 24px;
-  margin-bottom: 32px;
+  margin-bottom: 26px;
 }
 
 .ss-signin-panel-heading h2 {
   margin: 0;
-  font-size: 26px;
-  font-weight: 550;
-  letter-spacing: -0.045em;
+  color: var(--foreground);
+  font-size: 24px;
+  font-weight: 560;
+  letter-spacing: -0.03em;
 }
 
 .ss-signin-panel-heading > span {
-  color: rgb(255 255 255 / 0.3);
+  color: rgb(20 50 120 / 0.32);
   font-size: 10px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.16em;
 }
 
 .ss-signin-register {
-  margin: 10px 0 0;
-  color: var(--ss-muted);
+  margin: 8px 0 0;
+  color: var(--muted-foreground);
   font-size: 12px;
 }
 
 .ss-signin-register a {
-  color: #f4f3ef;
+  color: var(--primary);
+  font-weight: 500;
   text-underline-offset: 4px;
 }
 
 .ss-signin-register a:hover {
-  color: var(--ss-orange);
+  color: #15b8aa;
 }
 
 .songsong-signin .ss-signin-form {
-  gap: 20px;
+  gap: 18px;
 }
 
 .ss-signin-form [data-slot='form-label'] {
   margin-bottom: 8px;
-  color: rgb(255 255 255 / 0.74);
-  font-size: 11px;
+  color: rgb(20 50 120 / 0.72);
+  font-size: 12px;
   font-weight: 500;
 }
 
 .songsong-signin .ss-signin-form input {
-  height: 48px;
+  height: 46px;
   padding: 0 14px;
-  border-color: rgb(255 255 255 / 0.14);
-  border-radius: 3px;
-  background: #0c0c0c;
-  color: #f4f3ef;
+  border-color: rgb(20 50 120 / 0.12);
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.9);
+  color: var(--foreground);
   font-size: 13px;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    background 160ms ease;
 }
 
 .songsong-signin .ss-signin-form input::placeholder {
-  color: #6f6f6a;
+  color: rgb(20 50 120 / 0.32);
 }
 
 .songsong-signin .ss-signin-form input:focus-visible {
-  border-color: var(--ss-orange);
-  box-shadow: 0 0 0 3px rgb(255 75 24 / 0.12);
+  border-color: var(--primary);
+  background: #fff;
+  box-shadow: 0 0 0 3px rgb(53 100 232 / 0.14);
 }
 
 .ss-signin-form > [data-slot='form-item']:has(input[type='password']) > a {
-  color: var(--ss-muted);
+  color: var(--muted-foreground);
   font-size: 11px;
 }
 
 .songsong-signin .ss-signin-form > button[type='submit'] {
-  height: 48px;
+  height: 46px;
   margin-top: 4px;
   border-radius: 999px;
-  background: var(--ss-orange);
+  background: linear-gradient(100deg, #3564e8 0%, #2b76e6 50%, #15b8aa 130%);
   color: #fff;
-  font-size: 12px;
-  box-shadow: 0 8px 30px rgb(255 75 24 / 0.16);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  box-shadow: 0 10px 24px -10px rgb(53 100 232 / 0.55);
+  transition:
+    transform 160ms ease,
+    box-shadow 160ms ease,
+    filter 160ms ease;
 }
 
 .songsong-signin .ss-signin-form > button[type='submit']:hover {
-  background: #ff5d30;
-  box-shadow: 0 10px 34px rgb(255 75 24 / 0.26);
+  filter: brightness(1.06);
+  box-shadow: 0 14px 30px -10px rgb(53 100 232 / 0.65);
+  transform: translateY(-1px);
 }
 
 .songsong-signin .ss-signin-form button.h-11 {
-  border-color: rgb(255 255 255 / 0.14);
+  border-color: rgb(20 50 120 / 0.14);
   border-radius: 999px;
-  background: transparent;
-  color: #f4f3ef;
+  background: rgb(255 255 255 / 0.7);
+  color: var(--foreground);
   font-size: 12px;
+  transition:
+    border-color 160ms ease,
+    background 160ms ease,
+    color 160ms ease;
 }
 
 .songsong-signin .ss-signin-form button.h-11:hover {
-  border-color: rgb(255 255 255 / 0.28);
-  background: rgb(255 255 255 / 0.055);
+  border-color: rgb(53 100 232 / 0.4);
+  background: #fff;
+  color: var(--primary);
 }
 
 .ss-signin-oauth .border-t {
-  border-color: var(--ss-line);
+  border-color: rgb(20 50 120 / 0.1);
 }
 
 .ss-signin-oauth .bg-background {
-  background: #111110;
+  background: transparent;
 }
 
 .ss-signin-form a:focus-visible,
 .ss-signin-home:focus-visible,
 .songsong-signin .ss-brand:focus-visible {
-  border-radius: 2px;
-  outline: 2px solid var(--ss-orange);
-  outline-offset: 5px;
+  border-radius: 4px;
+  outline: 2px solid var(--primary);
+  outline-offset: 4px;
 }
 
 .songsong-signin .ss-signin-terms {
-  margin: 24px 0 0;
-  color: #858580;
+  margin: 22px 0 0;
+  color: var(--muted-foreground);
+  font-size: 11px;
   line-height: 1.7;
 }
 
@@ -275,10 +390,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 18px 40px;
-  border-top: 1px solid var(--ss-line);
-  color: rgb(255 255 255 / 0.32);
-  font-size: 9px;
+  padding: 16px 40px;
+  border-top: 1px solid rgb(20 50 120 / 0.06);
+  color: rgb(20 50 120 / 0.4);
+  font-size: 10px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
@@ -323,44 +438,53 @@
     overflow: visible;
   }
 
+  .ss-signin-beam {
+    display: none;
+  }
+
   .ss-signin-header {
-    padding: 22px 20px;
+    padding: 20px 20px;
   }
 
   .ss-signin-main {
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 42px;
-    padding: 56px 20px 48px;
+    gap: 36px;
+    padding: 48px 20px 40px;
   }
 
   .ss-signin-intro h1 {
     max-width: 500px;
-    font-size: clamp(52px, 15vw, 76px);
+    font-size: clamp(48px, 14vw, 68px);
   }
 
   .ss-signin-eyebrow {
-    margin-bottom: 22px;
+    margin-bottom: 20px;
   }
 
   .ss-signin-description {
-    margin-top: 22px;
+    margin-top: 20px;
   }
 
   .ss-signin-panel {
-    padding: 28px 22px;
+    padding: 26px 22px;
+    border-radius: 18px;
   }
 
   .ss-signin-footer {
-    padding: 18px 20px;
+    padding: 16px 20px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .ss-signin-intro,
   .ss-signin-intro h1,
-  .ss-signin-panel {
+  .ss-signin-panel,
+  .songsong-signin::before,
+  .songsong-signin::after,
+  .ss-signin-orb,
+  .ss-signin-beam {
     animation: none;
   }
 

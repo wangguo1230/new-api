@@ -47,15 +47,21 @@ func RecordChannelTest(channelID int, succeeded bool, latencyMs int64) {
 	}
 }
 
+// PublicChannelStatusSample is one recent probe result shown on the status page.
+type PublicChannelStatusSample struct {
+	Succeeded bool  `json:"succeeded"`
+	LatencyMs int64 `json:"latency_ms"`
+}
+
 type PublicChannelStatus struct {
-	ID           int      `json:"id"`
-	Name         string   `json:"name"`
-	Type         int      `json:"type"`
-	Model        string   `json:"model"`
-	Status       string   `json:"status"`
-	LatencyMs    *int64   `json:"latency_ms"`
-	Availability *float64 `json:"availability"`
-	History      []bool   `json:"history"`
+	ID           int                         `json:"id"`
+	Name         string                      `json:"name"`
+	Type         int                         `json:"type"`
+	Model        string                      `json:"model"`
+	Status       string                      `json:"status"`
+	LatencyMs    *int64                      `json:"latency_ms"`
+	Availability *float64                    `json:"availability"`
+	History      []PublicChannelStatusSample `json:"history"`
 }
 
 func PublicChannelStatuses(ctx context.Context, now time.Time, days int) ([]PublicChannelStatus, error) {
@@ -74,7 +80,7 @@ func PublicChannelStatuses(ctx context.Context, now time.Time, days int) ([]Publ
 		if ch.Status == common.ChannelStatusManuallyDisabled || ch.Status == common.ChannelStatusAutoDisabled {
 			status = "disabled"
 		}
-		out[i] = PublicChannelStatus{ID: ch.Id, Name: ch.Name, Type: ch.Type, Model: strings.TrimSpace(model), Status: status, History: []bool{}}
+		out[i] = PublicChannelStatus{ID: ch.Id, Name: ch.Name, Type: ch.Type, Model: strings.TrimSpace(model), Status: status, History: []PublicChannelStatusSample{}}
 		byID[ch.Id] = i
 	}
 	rows, err := db.Model(&ChannelTestSample{}).Select("channel_id, succeeded, latency_ms").Where("tested_at BETWEEN ? AND ?", now.Add(-window).Unix(), now.Unix()).Order("tested_at DESC, id DESC").Rows()
@@ -109,7 +115,7 @@ func PublicChannelStatuses(ctx context.Context, now time.Time, days int) ([]Publ
 			counts[i].passed++
 		}
 		if len(ch.History) < 60 {
-			ch.History = append(ch.History, ok)
+			ch.History = append(ch.History, PublicChannelStatusSample{Succeeded: ok, LatencyMs: ms})
 		}
 	}
 	if err := rows.Err(); err != nil {

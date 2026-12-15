@@ -935,6 +935,14 @@ func AddChannel(c *gin.Context) {
 		channels = append(channels, *addChannelRequest.Channel)
 		channelInputIndices = append(channelInputIndices, nil)
 	}
+	channelRefs := make([]*model.Channel, len(channels))
+	for i := range channels {
+		channelRefs[i] = &channels[i]
+	}
+	if err := service.CheckChannelKeyConflicts(channelRefs, 0); err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	err = model.BatchInsertChannels(channels)
 	if err != nil {
 		common.ApiError(c, err)
@@ -1375,6 +1383,15 @@ func UpdateChannel(c *gin.Context) {
 	// An edit that leaves the key as it read it writes no key, so it cannot put
 	// back a credential a refresh replaced meanwhile.
 	keyChanged := requestedKey != "" && requestedKey != originChannel.Key
+	if keyChanged {
+		// A shared key cannot be attributed to one channel, so a key that moves
+		// to another channel is rejected instead of only warned about.
+		pending := &model.Channel{Id: channel.Id, Key: requestedKey}
+		if err := service.CheckChannelKeyConflicts([]*model.Channel{pending}, channel.Id); err != nil {
+			common.ApiError(c, err)
+			return
+		}
+	}
 	// A type or setting left out keeps the stored one.
 	keptKey, keptType, keptPluginKey := originChannel.Key, channel.Type, channel.GetSetting().TaskPluginKey
 	if keyChanged {

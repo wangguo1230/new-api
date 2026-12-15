@@ -103,3 +103,52 @@ func ShouldEnableChannel(newAPIError *types.NewAPIError, status int) bool {
 	}
 	return true
 }
+
+// CheckChannelKeyConflicts rejects an upstream key that another channel already
+// stores, or that appears twice in the same request. Attribution cannot be
+// split when channels share one key: every channel sees the whole account
+// usage, so reconciliation would count the same upstream cost several times.
+// excludeChannelId lets an edit keep its own key.
+func CheckChannelKeyConflicts(channels []*model.Channel, excludeChannelId int) error {
+	submitted := make(map[string]string)
+	for _, channel := range channels {
+		if channel == nil {
+			continue
+		}
+		for _, key := range channel.GetKeys() {
+			key = strings.TrimSpace(key)
+			if key == "" {
+				continue
+			}
+			if firstName, ok := submitted[key]; ok {
+				return common.NewMessage("The same upstream key appears more than once in this request ({{channels}}).", map[string]any{
+					"channels": firstName + ", " + channel.Name,
+				})
+			}
+			submitted[key] = channel.Name
+		}
+	}
+	if len(submitted) == 0 {
+		return nil
+	}
+
+	existing, err := model.GetAllChannels(0, 0, true, false)
+	if err != nil {
+		return err
+	}
+	for _, channel := range existing {
+		if channel == nil || channel.Id == excludeChannelId {
+			continue
+		}
+		for _, key := range channel.GetKeys() {
+			if _, ok := submitted[strings.TrimSpace(key)]; !ok {
+				continue
+			}
+			return common.NewMessage("This upstream key is already used by channel \"{{name}}\" (#{{id}}).", map[string]any{
+				"name": channel.Name,
+				"id":   channel.Id,
+			})
+		}
+	}
+	return nil
+}

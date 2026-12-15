@@ -77,6 +77,18 @@ export const THEME_PRESETS = [
     name: 'Lavender Dream',
     swatches: ['oklch(0.5709 0.1808 306.89)', 'oklch(0.811 0.0589 201.14)'],
   },
+  {
+    // 静谧 — 冷白蓝青，与 songsong 首页同一套品牌色
+    value: 'serenity',
+    name: 'Serenity',
+    swatches: ['#f6f9ff', '#3564e8'],
+  },
+  {
+    // 薄荷绿 — 呼应登录页松林的清新薄荷绿，避免深绿
+    value: 'mint-pine',
+    name: 'Mint Pine',
+    swatches: ['oklch(0.96 0.012 160)', 'oklch(0.72 0.13 165)'],
+  },
 ] as const
 
 export type ThemePreset = (typeof THEME_PRESETS)[number]['value']

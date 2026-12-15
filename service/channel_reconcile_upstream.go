@@ -23,7 +23,56 @@ const (
 	upstreamDetectionTTL    = 5 * time.Minute
 	sub2APIMaxDailyWindow   = 90
 	upstreamSub2APIUsageKey = "/v1/usage"
+
+	// upstreamRateLimitCooldownMax caps how long one 429 can pause a host.
+	upstreamRateLimitCooldownMax = 30 * time.Minute
 )
+
+// upstreamRateLimitCooldown remembers per-host 429 windows. New API allows only
+// 20 critical requests per 20 minutes per IP, so after one 429 every channel on
+// the same host stops requesting until the window resets.
+var upstreamRateLimitCooldown = struct {
+	sync.Mutex
+	until map[string]int64
+}{until: make(map[string]int64)}
+
+func upstreamHostKey(rawURL string) string {
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed.Host == "" {
+		return rawURL
+	}
+	return parsed.Scheme + "://" + parsed.Host
+}
+
+func upstreamRateLimitRemaining(rawURL string) time.Duration {
+	key := upstreamHostKey(rawURL)
+	upstreamRateLimitCooldown.Lock()
+	defer upstreamRateLimitCooldown.Unlock()
+	until, ok := upstreamRateLimitCooldown.until[key]
+	if !ok {
+		return 0
+	}
+	remaining := until - common.GetTimestamp()
+	if remaining <= 0 {
+		delete(upstreamRateLimitCooldown.until, key)
+		return 0
+	}
+	return time.Duration(remaining) * time.Second
+}
+
+func markUpstreamRateLimited(rawURL string, retryAfter time.Duration) time.Duration {
+	if retryAfter <= 0 {
+		retryAfter = time.Minute
+	}
+	if retryAfter > upstreamRateLimitCooldownMax {
+		retryAfter = upstreamRateLimitCooldownMax
+	}
+	key := upstreamHostKey(rawURL)
+	upstreamRateLimitCooldown.Lock()
+	upstreamRateLimitCooldown.until[key] = common.GetTimestamp() + int64(retryAfter.Seconds())
+	upstreamRateLimitCooldown.Unlock()
+	return retryAfter
+}
 
 type UpstreamQuotaUsage struct {
 	Type           string
@@ -264,6 +313,9 @@ func FetchSub2APIUsageRange(channel *model.Channel, startDate, endDate, timezone
 		Balance      *float64 `json:"balance"`
 		Subscription any      `json:"subscription"`
 		Usage        *struct {
+			Today *struct {
+				ActualCost float64 `json:"actual_cost"`
+			} `json:"today"`
 			Total *struct {
 				ActualCost float64 `json:"actual_cost"`
 			} `json:"total"`
@@ -293,12 +345,28 @@ func FetchSub2APIUsageRange(channel *model.Channel, startDate, endDate, timezone
 		daily[date] = item.ActualCost
 		dailyTotal += item.ActualCost
 	}
-	total := 0.0
-	for _, item := range usage.ModelStats {
-		total += item.ActualCost
-	}
-	if len(usage.ModelStats) == 0 && len(usage.DailyUsage) > 0 {
-		total = dailyTotal
+	// The in-range cost comes from the daily_usage buckets. model_stats and
+	// usage.total are cumulative for the whole key and ignore the date
+	// parameters, so they must not decide the total while per-day data exists.
+	total := dailyTotal
+	if len(usage.DailyUsage) == 0 {
+		loc := GetReconcileLocation()
+		if trimmed := strings.TrimSpace(timezone); trimmed != "" {
+			if parsed, err := time.LoadLocation(trimmed); err == nil {
+				loc = parsed
+			}
+		}
+		today := time.Now().In(loc).Format(reconcileTimeFormat)
+		switch {
+		case usage.Usage != nil && usage.Usage.Today != nil && endDate == today:
+			total = usage.Usage.Today.ActualCost
+		case usage.Usage == nil || usage.Usage.Today == nil:
+			// Older upstream builds only expose cumulative model stats; keep them
+			// as a last resort when the response has no per-day buckets at all.
+			for _, item := range usage.ModelStats {
+				total += item.ActualCost
+			}
+		}
 	}
 
 	balance := usage.Remaining
@@ -307,10 +375,14 @@ func FetchSub2APIUsageRange(channel *model.Channel, startDate, endDate, timezone
 	}
 	raw := map[string]any{
 		"daily_usage_count":    len(usage.DailyUsage),
+		"daily_usage_total":    dailyTotal,
 		"model_stats_count":    len(usage.ModelStats),
 		"remaining_present":    usage.Remaining != nil,
 		"balance_present":      usage.Balance != nil,
 		"subscription_present": usage.Subscription != nil,
+	}
+	if usage.Usage != nil && usage.Usage.Today != nil {
+		raw["usage_today_actual_cost"] = usage.Usage.Today.ActualCost
 	}
 	if usage.Usage != nil && usage.Usage.Total != nil {
 		raw["usage_total_actual_cost"] = usage.Usage.Total.ActualCost
@@ -359,6 +431,9 @@ func fetchUpstreamBody(channel *model.Channel, rawURL string, withAuth bool) (bo
 		}
 		common.SysError(common.LogText("channel reconcile upstream request failed: channel_id=%d url=%s error=%v", channelId, rawURL, err))
 	}()
+	if remaining := upstreamRateLimitRemaining(rawURL); remaining > 0 {
+		return nil, fmt.Errorf("upstream rate limited (429), retry in %s", remaining)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), upstreamRequestTimeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
@@ -381,6 +456,15 @@ func fetchUpstreamBody(channel *model.Channel, rawURL string, withAuth bool) (bo
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, err
+	}
+	if response.StatusCode == http.StatusTooManyRequests {
+		response.Body.Close()
+		retryAfter := time.Duration(0)
+		if seconds, parseErr := strconv.Atoi(strings.TrimSpace(response.Header.Get("Retry-After"))); parseErr == nil && seconds > 0 {
+			retryAfter = time.Duration(seconds) * time.Second
+		}
+		cooldown := markUpstreamRateLimited(rawURL, retryAfter)
+		return nil, fmt.Errorf("upstream rate limited (429); pausing this host for %s", cooldown)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {

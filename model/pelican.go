@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/schema"
 )
 
 const (
@@ -46,17 +47,30 @@ type PelicanNotifyConfig struct {
 	NotifyTypes string `json:"notify_types" gorm:"type:text"`
 }
 
+// PelicanSVG is the SVG answer of one model. MySQL needs mediumtext because an
+// answer can be up to 600 KB; PostgreSQL and SQLite store it as text.
+type PelicanSVG string
+
+func (PelicanSVG) GormDBDataType(db *gorm.DB, _ *schema.Field) string {
+	switch db.Dialector.Name() {
+	case "mysql", "sqlite":
+		return "mediumtext"
+	default:
+		return "text"
+	}
+}
+
 // PelicanArtwork is one model answer to the pelican prompt for one channel.
 // Svg is never serialized to API clients directly; it is served by a separate
 // endpoint after the channel's display switch is checked again.
 type PelicanArtwork struct {
-	Id         int64  `json:"id" gorm:"primaryKey"`
-	ChannelId  int    `json:"channel_id" gorm:"index:idx_pelican_artwork_lookup,priority:1"`
-	ModelName  string `json:"model" gorm:"column:model_name;type:varchar(255);index:idx_pelican_artwork_lookup,priority:2"`
-	Status     string `json:"status" gorm:"type:varchar(32)"`
-	Svg        string `json:"-" gorm:"type:mediumtext"`
-	DurationMs int64  `json:"duration_ms"`
-	CreatedAt  int64  `json:"created_at" gorm:"bigint;index:idx_pelican_artwork_lookup,priority:3"`
+	Id         int64      `json:"id" gorm:"primaryKey"`
+	ChannelId  int        `json:"channel_id" gorm:"index:idx_pelican_artwork_lookup,priority:1"`
+	ModelName  string     `json:"model" gorm:"column:model_name;type:varchar(255);index:idx_pelican_artwork_lookup,priority:2"`
+	Status     string     `json:"status" gorm:"type:varchar(32)"`
+	Svg        PelicanSVG `json:"-"`
+	DurationMs int64      `json:"duration_ms"`
+	CreatedAt  int64      `json:"created_at" gorm:"bigint;index:idx_pelican_artwork_lookup,priority:3"`
 }
 
 func NormalizePelicanInterval(minutes int) int {
@@ -289,7 +303,7 @@ func GetAllChannelsForPelican() ([]*Channel, error) {
 // group, including disabled ones so their old artwork can be shown as removed.
 func GetChannelsByGroupForPelican(group string) ([]*Channel, error) {
 	var channels []*Channel
-	err := DB.Omit("key").Where(commonGroupCol+" LIKE ?", "%"+group+"%").Order("id asc").Find(&channels).Error
+	err := DB.Where(commonGroupCol+" LIKE ?", "%"+group+"%").Order("id asc").Find(&channels).Error
 	if err != nil {
 		return nil, err
 	}

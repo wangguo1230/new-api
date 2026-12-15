@@ -1,4 +1,4 @@
-/* SongSong dashboard — warm paper canvas, orange signal, youthful motion.
+/* SongSong dashboard — cool glass canvas, blue-teal signal, youthful motion.
  * Scoped to the Overview page so the rest of the admin keeps its own motion
  * budget. Every animation is disabled under prefers-reduced-motion. */
 
@@ -8,7 +8,7 @@
   --ssd-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* ── Page title: a live orange dot beside the heading ───────────────────── */
+/* ── Page title: a live blue-teal dot beside the heading ────────────────── */
 .ssd-page-title {
   display: inline-flex;
   align-items: center;
@@ -20,8 +20,8 @@
   width: 0.45rem;
   height: 0.45rem;
   border-radius: 999px;
-  background: var(--primary);
-  box-shadow: 0 0 0 4px color-mix(in oklch, var(--primary) 16%, transparent);
+  background: linear-gradient(135deg, #3b82f6, #22d3ee);
+  box-shadow: 0 0 0 4px rgb(59 130 246 / 0.16);
   animation: ssd-breathe 2.8s ease-in-out infinite;
 }
 
@@ -30,24 +30,41 @@
   position: absolute;
   inset: 0 0 auto;
   z-index: -1;
-  height: min(26rem, 70vh);
+  height: min(30rem, 80vh);
   overflow: hidden;
   pointer-events: none;
+}
+
+.ssd-ambient::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0.75;
+  background-image:
+    linear-gradient(rgb(86 122 190 / 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(86 122 190 / 0.05) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(
+    ellipse 85% 95% at 50% 0%,
+    #000 8%,
+    transparent 72%
+  );
+  animation: ssd-grid-drift 24s linear infinite;
 }
 
 .ssd-ambient-glow {
   position: absolute;
   top: -14rem;
   right: 4%;
-  width: 34rem;
-  height: 30rem;
+  width: 36rem;
+  height: 32rem;
   border-radius: 50%;
   background: radial-gradient(
     closest-side,
-    color-mix(in oklch, var(--primary) 20%, transparent),
+    rgb(78 124 255 / 0.22),
     transparent 72%
   );
-  filter: blur(28px);
+  filter: blur(30px);
   animation: ssd-drift 16s ease-in-out infinite alternate;
 }
 
@@ -57,7 +74,7 @@
   left: 2%;
   background: radial-gradient(
     closest-side,
-    rgb(255 176 102 / 0.22),
+    rgb(34 205 214 / 0.18),
     transparent 70%
   );
   animation-duration: 22s;
@@ -67,7 +84,7 @@
 .ssd-ambient-grain {
   position: absolute;
   inset: 0;
-  opacity: 0.16;
+  opacity: 0.1;
   mix-blend-mode: multiply;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
   background-size: 160px 160px;
@@ -80,19 +97,28 @@
     box-shadow 0.35s var(--ssd-ease);
 }
 
+.songsong-dashboard .ssd-card,
+.songsong-dashboard .ssd-panel {
+  background-image: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0.55),
+    rgb(255 255 255 / 0) 42%
+  );
+}
+
 @media (hover: hover) {
   .songsong-dashboard .ssd-card:hover {
-    border-color: color-mix(in oklch, var(--primary) 28%, var(--border));
+    border-color: rgb(59 130 246 / 0.3);
     box-shadow:
       0 1px 2px rgb(27 23 19 / 0.04),
-      0 22px 44px -28px color-mix(in oklch, var(--primary) 55%, transparent);
+      0 22px 44px -28px rgb(59 130 246 / 0.5);
   }
 
   .songsong-dashboard .ssd-panel:hover {
-    border-color: color-mix(in oklch, var(--primary) 24%, var(--border));
+    border-color: rgb(59 130 246 / 0.26);
     box-shadow:
       0 1px 2px rgb(27 23 19 / 0.04),
-      0 18px 36px -26px color-mix(in oklch, var(--primary) 45%, transparent);
+      0 18px 36px -26px rgb(45 170 200 / 0.42);
   }
 }
 
@@ -101,9 +127,9 @@
   background-image: linear-gradient(
     100deg,
     var(--foreground) 0%,
-    var(--foreground) 42%,
-    #a63d16 68%,
-    var(--primary) 96%
+    var(--foreground) 38%,
+    #3564e8 66%,
+    #12b5a9 96%
   );
   background-size: 200% 100%;
   -webkit-background-clip: text;
@@ -118,14 +144,32 @@
   height: 5px;
   flex-shrink: 0;
   border-radius: 999px;
-  background: var(--primary);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 14%, transparent);
+  background: linear-gradient(135deg, #3b82f6, #22d3ee);
+  box-shadow: 0 0 0 3px rgb(59 130 246 / 0.14);
   animation: ssd-breathe 2.8s ease-in-out infinite;
 }
 
 /* ── Stat cards: value blur-in, sparkline draw, health pulse ────────────── */
 .songsong-dashboard .ssd-stat-value {
+  background-image: linear-gradient(
+    120deg,
+    #16305a 8%,
+    #2f5bd8 62%,
+    #10a99c 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
   animation: ssd-value-in 0.65s var(--ssd-ease) both;
+}
+
+.dark .songsong-dashboard .ssd-stat-value {
+  background-image: linear-gradient(
+    120deg,
+    #eef4ff 8%,
+    #8ab4ff 58%,
+    #4fe0d1 100%
+  );
 }
 
 .songsong-dashboard .ssd-spark-line {
@@ -144,8 +188,7 @@
 }
 
 .songsong-dashboard .ssd-wallet-btn {
-  box-shadow: 0 10px 24px -14px
-    color-mix(in oklch, var(--primary) 70%, transparent);
+  box-shadow: 0 10px 24px -14px rgb(59 130 246 / 0.65);
 }
 
 .songsong-dashboard .ssd-wallet-btn svg {
@@ -156,7 +199,7 @@
   transform: translateX(3px);
 }
 
-/* ── Content panels: orange tick under each panel title ─────────────────── */
+/* ── Content panels: blue-teal tick under each panel title ──────────────── */
 .songsong-dashboard .ssd-panel {
   transition:
     border-color 0.35s var(--ssd-ease),
@@ -175,12 +218,8 @@
   width: 2.4rem;
   height: 2px;
   border-radius: 999px;
-  background: linear-gradient(
-    90deg,
-    var(--primary),
-    color-mix(in oklch, var(--primary) 0%, transparent)
-  );
-  opacity: 0.8;
+  background: linear-gradient(90deg, #3b82f6, rgb(34 211 238 / 0));
+  opacity: 0.85;
 }
 
 @media (min-width: 640px) {
@@ -206,6 +245,12 @@
   }
   100% {
     transform: translate3d(-40px, 26px, 0) scale(1.08);
+  }
+}
+
+@keyframes ssd-grid-drift {
+  to {
+    background-position: 48px 48px;
   }
 }
 
@@ -250,13 +295,29 @@
   mix-blend-mode: screen;
 }
 
+.dark .songsong-dashboard .ssd-card,
+.dark .songsong-dashboard .ssd-panel {
+  background-image: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0.045),
+    rgb(255 255 255 / 0) 42%
+  );
+}
+
+.dark .ssd-ambient::before {
+  opacity: 0.5;
+  background-image:
+    linear-gradient(rgb(120 160 255 / 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(120 160 255 / 0.06) 1px, transparent 1px);
+}
+
 .dark .songsong-dashboard .ssd-hero-title {
   background-image: linear-gradient(
     100deg,
     var(--foreground) 0%,
-    var(--foreground) 45%,
-    #d0714b 70%,
-    var(--chart-1) 100%
+    var(--foreground) 42%,
+    #7da9ff 68%,
+    #3fd8cb 100%
   );
 }
 
@@ -264,12 +325,13 @@
 .dark .songsong-dashboard .ssd-panel:hover {
   box-shadow:
     0 1px 2px rgb(0 0 0 / 0.3),
-    0 24px 48px -30px color-mix(in oklch, var(--primary) 65%, transparent);
+    0 24px 48px -30px rgb(90 150 255 / 0.55);
 }
 
 /* ── Reduced motion ─────────────────────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   .ssd-page-title::before,
+  .ssd-ambient::before,
   .ssd-ambient-glow,
   .ssd-hero-title,
   .ssd-pill::before,

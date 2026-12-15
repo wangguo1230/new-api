@@ -2,6 +2,8 @@ package model
 
 import (
 	"context"
+	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -773,6 +775,84 @@ func SumUsedQuotaByChannelRange(startTime, endTime int64) (map[int]int64, error)
 		result[row.ChannelId] = row.Quota
 	}
 	return result, nil
+}
+
+// LogDimensionSum is one consume-quota bucket grouped by channel and by a
+// single dimension (model, group or user). It backs the reconciliation
+// breakdown, where upstream cost is allocated by local usage share.
+type LogDimensionSum struct {
+	ChannelId int
+	Key       string
+	Quota     int64
+}
+
+func SumUsedQuotaByDimension(startTime, endTime int64, dimension string, channelId int) ([]LogDimensionSum, error) {
+	query := LOG_DB.Table("logs").
+		Where("type = ? AND created_at >= ? AND created_at <= ?", LogTypeConsume, startTime, endTime)
+	if channelId > 0 {
+		query = query.Where("channel_id = ?", channelId)
+	}
+	switch dimension {
+	case "model":
+		var rows []struct {
+			ChannelId int    `gorm:"column:channel_id"`
+			Key       string `gorm:"column:dim_key"`
+			Quota     int64  `gorm:"column:quota"`
+		}
+		err := query.
+			Select("channel_id, model_name AS dim_key, COALESCE(sum(quota), 0) AS quota").
+			Group("channel_id, model_name").
+			Scan(&rows).Error
+		if err != nil {
+			return nil, err
+		}
+		result := make([]LogDimensionSum, 0, len(rows))
+		for _, row := range rows {
+			result = append(result, LogDimensionSum{ChannelId: row.ChannelId, Key: row.Key, Quota: row.Quota})
+		}
+		return result, nil
+	case "group":
+		column := "`group`"
+		if common.UsingLogDatabase(common.DatabaseTypePostgreSQL) {
+			column = `"group"`
+		}
+		var rows []struct {
+			ChannelId int    `gorm:"column:channel_id"`
+			Key       string `gorm:"column:dim_key"`
+			Quota     int64  `gorm:"column:quota"`
+		}
+		err := query.
+			Select("channel_id, " + column + " AS dim_key, COALESCE(sum(quota), 0) AS quota").
+			Group("channel_id, " + column).
+			Scan(&rows).Error
+		if err != nil {
+			return nil, err
+		}
+		result := make([]LogDimensionSum, 0, len(rows))
+		for _, row := range rows {
+			result = append(result, LogDimensionSum{ChannelId: row.ChannelId, Key: row.Key, Quota: row.Quota})
+		}
+		return result, nil
+	case "user":
+		var rows []struct {
+			ChannelId int   `gorm:"column:channel_id"`
+			UserId    int   `gorm:"column:user_id"`
+			Quota     int64 `gorm:"column:quota"`
+		}
+		err := query.
+			Select("channel_id, user_id, COALESCE(sum(quota), 0) AS quota").
+			Group("channel_id, user_id").
+			Scan(&rows).Error
+		if err != nil {
+			return nil, err
+		}
+		result := make([]LogDimensionSum, 0, len(rows))
+		for _, row := range rows {
+			result = append(result, LogDimensionSum{ChannelId: row.ChannelId, Key: strconv.Itoa(row.UserId), Quota: row.Quota})
+		}
+		return result, nil
+	}
+	return nil, fmt.Errorf("unsupported reconciliation dimension %q", dimension)
 }
 
 // SumUsedQuotaByChannelHourly returns consume quota grouped into hour buckets

@@ -57,5 +57,17 @@ describe('pelican schema', () => {
       channels: [channel],
     })
     expect(group.channels[0].name).toBe('A')
+    expect(group.running).toBe(false)
+
+    expect(
+      pelicanGroupSchema.parse({
+        group: 'vip',
+        enabled: true,
+        interval_minutes: 30,
+        next_at: 0,
+        running: true,
+        channels: [channel],
+      }).running
+    ).toBe(true)
   })
 })

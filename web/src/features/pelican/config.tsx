@@ -64,6 +64,15 @@ function ChannelLine({ channel }: { channel: PelicanConfigChannel }) {
   const { t } = useTranslation()
   const enabled = channel.status === CHANNEL_STATUS_ENABLED
   const selected = channel.pelican_models.length
+  let summary = t('No models selected for the test')
+  if (!enabled) {
+    summary = t('Disabled')
+  } else if (selected > 0) {
+    summary = t('{{selected}} of {{total}} models selected', {
+      selected,
+      total: channel.models.length,
+    })
+  }
   return (
     <div className='flex items-center justify-between gap-3 rounded-lg border border-slate-200/70 px-3 py-2 dark:border-white/10'>
       <div className='min-w-0'>
@@ -73,16 +82,7 @@ function ChannelLine({ channel }: { channel: PelicanConfigChannel }) {
             #{channel.id}
           </span>
         </p>
-        <p className='text-muted-foreground text-xs'>
-          {enabled
-            ? selected > 0
-              ? t('{{selected}} of {{total}} models selected', {
-                  selected,
-                  total: channel.models.length,
-                })
-              : t('No models selected for the test')
-            : t('Disabled')}
-        </p>
+        <p className='text-muted-foreground text-xs'>{summary}</p>
       </div>
       {!enabled && (
         <span className='shrink-0 rounded-md border border-rose-500/70 px-2 py-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400'>

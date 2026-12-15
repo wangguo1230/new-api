@@ -41,11 +41,13 @@ export function PelicanArtwork(props: PelicanArtworkProps) {
     meta: { errorToast: false },
   })
   const [image, setImage] = useState<{ blob: Blob; src: string } | null>(null)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     if (!query.data) return
     const src = URL.createObjectURL(query.data)
     setImage({ blob: query.data, src })
+    setFailed(false)
     return () => URL.revokeObjectURL(src)
   }, [query.data])
 
@@ -53,7 +55,7 @@ export function PelicanArtwork(props: PelicanArtworkProps) {
     return <Skeleton className={cn('size-full rounded-none', props.className)} />
   }
   const src = image?.blob === query.data ? image?.src : undefined
-  if (!src) {
+  if (!src || failed) {
     return (
       <div
         className={cn(
@@ -71,6 +73,7 @@ export function PelicanArtwork(props: PelicanArtworkProps) {
       src={src}
       alt={props.alt}
       draggable={false}
+      onError={() => setFailed(true)}
       className={cn('size-full object-contain', props.className)}
     />
   )

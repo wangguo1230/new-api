@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="songsong">
+  <defs>
+    <linearGradient id="ssLogoGradient" x1="7" y1="57" x2="57" y2="7" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#25D6E4" />
+      <stop offset="0.46" stop-color="#3B6DF3" />
+      <stop offset="1" stop-color="#9060F6" />
+    </linearGradient>
+    <mask id="ssLogoMask">
+      <rect width="64" height="64" fill="#ffffff" />
+      <ellipse cx="39.5" cy="39.5" rx="15" ry="9.6" transform="rotate(-40 39.5 39.5)" fill="none" stroke="#000000" stroke-width="10.4" />
+    </mask>
+  </defs>
+  <ellipse cx="24.5" cy="24.5" rx="15" ry="9.6" transform="rotate(-40 24.5 24.5)" fill="none" stroke="url(#ssLogoGradient)" stroke-width="9.6" stroke-linecap="round" mask="url(#ssLogoMask)" />
+  <ellipse cx="39.5" cy="39.5" rx="15" ry="9.6" transform="rotate(-40 39.5 39.5)" fill="none" stroke="url(#ssLogoGradient)" stroke-width="9.6" stroke-linecap="round" />
+</svg>

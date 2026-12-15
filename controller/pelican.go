@@ -96,6 +96,18 @@ func releasePelicanGroup(group string) {
 	<-value.(chan struct{})
 }
 
+// pelicanGroupRunning reports whether a scheduled or manual run currently
+// holds the group, so the artwork wall can show a "Testing" mark instead of
+// looking idle while results are still being produced.
+func pelicanGroupRunning(group string) bool {
+	value, ok := pelicanRunningGroups.Load(group)
+	if !ok {
+		return false
+	}
+	lock := value.(chan struct{})
+	return len(lock) > 0
+}
+
 func pelicanChannelTypeSupported(channelType int) bool {
 	for _, unsupported := range pelicanUnsupportedChannelTypes {
 		if channelType == unsupported {
@@ -119,22 +131,328 @@ func pelicanModelSupported(modelName string) bool {
 }
 
 // extractPelicanSVG pulls the first complete SVG element out of a model answer
-// and drops anything that could load or run external content.
+// and drops anything that could load or run external content. Answers come in
+// many shapes: markdown fences, a full HTML page, an XML prolog, or two
+// drawings in a row. Only the first root element is kept, and an answer cut off
+// before the closing tag is closed so a long drawing is not lost.
 func extractPelicanSVG(text string) (string, bool) {
-	lower := strings.ToLower(text)
-	start := strings.Index(lower, "<svg")
+	start := pelicanSVGStart(text)
 	if start < 0 {
 		return "", false
 	}
-	end := strings.LastIndex(lower, "</svg>")
-	if end < start {
-		return "", false
+	end, truncated := pelicanSVGRootEnd(text, start)
+	var svg string
+	if truncated {
+		svg = closePelicanSVGTags(strings.TrimSpace(text[start:]))
+	} else {
+		svg = strings.TrimSpace(text[start:end])
 	}
-	svg := strings.TrimSpace(text[start : end+len("</svg>")])
 	if svg == "" || len(svg) > pelicanMaxSVGBytes {
 		return "", false
 	}
-	return svg, pelicanSVGIsSafe(svg)
+	if !pelicanSVGIsSafe(svg) {
+		return "", false
+	}
+	return normalizePelicanSVG(svg), true
+}
+
+// pelicanSVGStart finds the first "<svg" tag, ignoring look-alikes such as
+// "<svgfoo".
+func pelicanSVGStart(text string) int {
+	lower := strings.ToLower(text)
+	offset := 0
+	for {
+		found := strings.Index(lower[offset:], "<svg")
+		if found < 0 {
+			return -1
+		}
+		start := offset + found
+		next := start + len("<svg")
+		if next >= len(lower) || lower[next] == '>' || lower[next] == '/' || lower[next] == ' ' ||
+			lower[next] == '\t' || lower[next] == '\n' || lower[next] == '\r' {
+			return start
+		}
+		offset = next
+	}
+}
+
+// pelicanSVGRootEnd returns the index just past the closing </svg> of the first
+// root element. truncated is true when the answer stops before that tag, which
+// happens when the model hits its output limit.
+func pelicanSVGRootEnd(svg string, start int) (end int, truncated bool) {
+	depth := 0
+	pos := start
+	for pos < len(svg) {
+		next, tag, ok := pelicanScanTag(svg, pos)
+		if !ok {
+			return len(svg), true
+		}
+		if tag.name == "svg" {
+			switch {
+			case tag.closing:
+				depth--
+				if depth <= 0 {
+					return tag.end, false
+				}
+			case tag.selfClosing:
+				if depth == 0 {
+					return tag.end, false
+				}
+			default:
+				depth++
+			}
+		}
+		if next >= len(svg) {
+			return len(svg), true
+		}
+		pos = next
+	}
+	return len(svg), true
+}
+
+type pelicanTag struct {
+	name        string
+	closing     bool
+	selfClosing bool
+	end         int
+}
+
+// pelicanScanTag reads the next tag or markup block starting at the first "<"
+// at or after from. It reports ok=false together with the index of the "<" when
+// the input ends in the middle of markup.
+func pelicanScanTag(svg string, from int) (next int, tag pelicanTag, ok bool) {
+	lt := strings.IndexByte(svg[from:], '<')
+	if lt < 0 {
+		return len(svg), pelicanTag{}, true
+	}
+	i := from + lt
+	rest := svg[i:]
+	switch {
+	case strings.HasPrefix(rest, "<!--"):
+		if e := strings.Index(rest[4:], "-->"); e >= 0 {
+			return i + 4 + e + 3, pelicanTag{}, true
+		}
+		return i, pelicanTag{}, false
+	case strings.HasPrefix(rest, "<![CDATA["):
+		if e := strings.Index(rest[9:], "]]>"); e >= 0 {
+			return i + 9 + e + 3, pelicanTag{}, true
+		}
+		return i, pelicanTag{}, false
+	case strings.HasPrefix(rest, "<?"):
+		if e := strings.Index(rest, "?>"); e >= 0 {
+			return i + e + 2, pelicanTag{}, true
+		}
+		return i, pelicanTag{}, false
+	case strings.HasPrefix(rest, "<!"):
+		if e := strings.IndexByte(rest, '>'); e >= 0 {
+			return i + e + 1, pelicanTag{}, true
+		}
+		return i, pelicanTag{}, false
+	}
+	gt := pelicanSVGTagEnd(svg, i)
+	if gt < 0 {
+		return i, pelicanTag{}, false
+	}
+	closing := strings.HasPrefix(rest, "</")
+	nameStart := i + 1
+	if closing {
+		nameStart = i + 2
+	}
+	nameEnd := nameStart
+	for nameEnd < len(svg) && pelicanIsTagNameChar(svg[nameEnd]) {
+		nameEnd++
+	}
+	return gt + 1, pelicanTag{
+		name:        strings.ToLower(svg[nameStart:nameEnd]),
+		closing:     closing,
+		selfClosing: gt > i && svg[gt-1] == '/',
+		end:         gt + 1,
+	}, true
+}
+
+func pelicanIsTagNameChar(ch byte) bool {
+	return ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' ||
+		ch == ':' || ch == '_' || ch == '-' || ch == '.'
+}
+
+// closePelicanSVGTags closes the elements a truncated answer left open and
+// drops a half-written tag at the end, so the partial drawing still renders.
+func closePelicanSVGTags(svg string) string {
+	var stack []string
+	pos := 0
+	for pos < len(svg) {
+		next, tag, ok := pelicanScanTag(svg, pos)
+		if !ok {
+			svg = strings.TrimSpace(svg[:next])
+			pos = len(svg)
+			break
+		}
+		if tag.name != "" {
+			switch {
+			case tag.closing:
+				if n := len(stack); n > 0 && stack[n-1] == tag.name {
+					stack = stack[:n-1]
+				}
+			case !tag.selfClosing:
+				stack = append(stack, tag.name)
+			}
+		}
+		if next >= len(svg) {
+			break
+		}
+		pos = next
+	}
+	var builder strings.Builder
+	builder.WriteString(svg)
+	for i := len(stack) - 1; i >= 0; i-- {
+		builder.WriteString("</")
+		builder.WriteString(stack[i])
+		builder.WriteString(">")
+	}
+	return builder.String()
+}
+
+// pelicanNamespacePrefixes lists namespace prefixes that drawing tools and
+// models often use without declaring them. An undeclared prefix makes the
+// document invalid XML, so a browser refuses to show the image at all.
+var pelicanNamespacePrefixes = []struct{ prefix, uri string }{
+	{"xlink", "http://www.w3.org/1999/xlink"},
+	{"sodipodi", "http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"},
+	{"inkscape", "http://www.inkscape.org/namespaces/inkscape"},
+	{"sketch", "http://www.bohemiancoding.com/sketch/ns"},
+}
+
+var (
+	pelicanDefaultXmlnsPattern   = regexp.MustCompile(`(?i)\bxmlns\s*=`)
+	pelicanDeclaredPrefixPattern = regexp.MustCompile(`(?i)\bxmlns:([a-z0-9_-]+)\s*=`)
+)
+
+// normalizePelicanSVG repairs the namespace declarations a model forgot. A
+// drawing without the SVG namespace or with an undeclared xlink prefix is not
+// valid XML, so browsers either drop its animations or show a broken image.
+// Bare ampersands in text are escaped for the same reason.
+func normalizePelicanSVG(svg string) string {
+	svg = escapePelicanBareAmpersands(svg)
+	lower := strings.ToLower(svg)
+	start := strings.Index(lower, "<svg")
+	if start < 0 {
+		return svg
+	}
+	tagEnd := pelicanSVGTagEnd(svg, start)
+	if tagEnd < 0 {
+		return svg
+	}
+	openTag := svg[start:tagEnd]
+
+	var additions []string
+	if !pelicanDefaultXmlnsPattern.MatchString(openTag) {
+		additions = append(additions, `xmlns="http://www.w3.org/2000/svg"`)
+	}
+	declared := make(map[string]bool, len(pelicanNamespacePrefixes))
+	for _, match := range pelicanDeclaredPrefixPattern.FindAllStringSubmatch(openTag, -1) {
+		declared[strings.ToLower(match[1])] = true
+	}
+	for _, namespace := range pelicanNamespacePrefixes {
+		if strings.Contains(lower, namespace.prefix+":") && !declared[namespace.prefix] {
+			additions = append(additions, `xmlns:`+namespace.prefix+`="`+namespace.uri+`"`)
+		}
+	}
+	if len(additions) == 0 {
+		return svg
+	}
+
+	insertAt := tagEnd
+	if insertAt > start && svg[insertAt-1] == '/' {
+		insertAt--
+	}
+	return svg[:insertAt] + " " + strings.Join(additions, " ") + svg[insertAt:]
+}
+
+// pelicanSVGTagEnd finds the closing ">" of the root element without being
+// fooled by ">" characters inside quoted attribute values.
+func pelicanSVGTagEnd(svg string, start int) int {
+	var quote byte
+	for i := start; i < len(svg); i++ {
+		ch := svg[i]
+		switch {
+		case quote != 0:
+			if ch == quote {
+				quote = 0
+			}
+		case ch == '"' || ch == '\'':
+			quote = ch
+		case ch == '>':
+			return i
+		}
+	}
+	return -1
+}
+
+// escapePelicanBareAmpersands turns a raw "&" into "&amp;". Models write text
+// like "R&B" without escaping it, which makes the SVG invalid XML and shows a
+// broken image. Existing entity references are kept as they are.
+func escapePelicanBareAmpersands(svg string) string {
+	if !strings.Contains(svg, "&") {
+		return svg
+	}
+	var builder strings.Builder
+	builder.Grow(len(svg))
+	for i := 0; i < len(svg); i++ {
+		if svg[i] != '&' {
+			builder.WriteByte(svg[i])
+			continue
+		}
+		end := pelicanEntityEnd(svg, i)
+		if end < 0 {
+			builder.WriteString("&amp;")
+			continue
+		}
+		builder.WriteString(svg[i : end+1])
+		i = end
+	}
+	return builder.String()
+}
+
+// pelicanEntityEnd returns the index of the ";" that closes an XML entity
+// starting at "&", or -1 when the ampersand is not part of one. Only the five
+// predefined names and numeric references are accepted, because any other name
+// would still make the document invalid.
+func pelicanEntityEnd(svg string, amp int) int {
+	i := amp + 1
+	if i >= len(svg) {
+		return -1
+	}
+	if svg[i] == '#' {
+		i++
+		digits := i
+		if i < len(svg) && (svg[i] == 'x' || svg[i] == 'X') {
+			i++
+			digits = i
+			for i < len(svg) && (svg[i] >= '0' && svg[i] <= '9' || svg[i] >= 'a' && svg[i] <= 'f' || svg[i] >= 'A' && svg[i] <= 'F') {
+				i++
+			}
+		} else {
+			for i < len(svg) && svg[i] >= '0' && svg[i] <= '9' {
+				i++
+			}
+		}
+		if i == digits || i >= len(svg) || svg[i] != ';' {
+			return -1
+		}
+		return i
+	}
+	start := i
+	for i < len(svg) && (svg[i] >= 'a' && svg[i] <= 'z' || svg[i] >= 'A' && svg[i] <= 'Z') {
+		i++
+	}
+	if i >= len(svg) || svg[i] != ';' {
+		return -1
+	}
+	switch strings.ToLower(svg[start:i]) {
+	case "amp", "lt", "gt", "quot", "apos":
+		return i
+	}
+	return -1
 }
 
 func pelicanSVGIsSafe(svg string) bool {
@@ -200,10 +518,74 @@ func pelicanResponseText(body []byte) string {
 	return ""
 }
 
+// newPelicanChatRequest builds the drawing request. withThinkingHints asks
+// reasoning models to answer directly, because they would otherwise spend the
+// whole output budget thinking before drawing. Providers name that switch
+// differently, so all known spellings are sent; a strict upstream that rejects
+// an unknown field gets a retry without that field. Only max_tokens is set
+// because some providers reject it together with max_completion_tokens.
+func newPelicanChatRequest(modelName string, withThinkingHints bool) *dto.GeneralOpenAIRequest {
+	maxTokens := uint(8192)
+	stream := false
+	request := &dto.GeneralOpenAIRequest{
+		Model:     modelName,
+		Stream:    &stream,
+		MaxTokens: &maxTokens,
+		Messages: []dto.Message{
+			{Role: "user", Content: pelicanPrompt},
+		},
+	}
+	if withThinkingHints {
+		request.ReasoningEffort = "none"
+		request.THINKING = json.RawMessage(`{"type":"disabled"}`)
+		request.ChatTemplateKwargs = json.RawMessage(`{"enable_thinking":false}`)
+		request.EnableThinking = json.RawMessage(`false`)
+	}
+	return request
+}
+
 type pelicanCallResult struct {
 	status     string
 	svg        string
 	durationMs int64
+}
+
+// pelicanThinkingHintCount is the number of known spellings of the
+// "answer without thinking" switch sent on the first request.
+const pelicanThinkingHintCount = 4
+
+// clearPelicanThinkingHint drops the switch named in an upstream rejection and
+// returns its name, or "" when the body names none. enable_thinking is checked
+// before thinking because the latter is a substring of the former.
+func clearPelicanThinkingHint(request *dto.GeneralOpenAIRequest, body string) string {
+	lower := strings.ToLower(body)
+	switch {
+	case strings.Contains(lower, "chat_template_kwargs"):
+		if request.ChatTemplateKwargs == nil {
+			return ""
+		}
+		request.ChatTemplateKwargs = nil
+		return "chat_template_kwargs"
+	case strings.Contains(lower, "reasoning_effort"):
+		if request.ReasoningEffort == "" {
+			return ""
+		}
+		request.ReasoningEffort = ""
+		return "reasoning_effort"
+	case strings.Contains(lower, "enable_thinking"):
+		if request.EnableThinking == nil {
+			return ""
+		}
+		request.EnableThinking = nil
+		return "enable_thinking"
+	case strings.Contains(lower, "thinking"):
+		if request.THINKING == nil {
+			return ""
+		}
+		request.THINKING = nil
+		return "thinking"
+	}
+	return ""
 }
 
 // callPelicanModel sends the prompt to one fixed channel and returns its
@@ -214,12 +596,16 @@ func callPelicanModel(ctx context.Context, channel *model.Channel, modelName str
 	}
 
 	tik := time.Now()
+	fail := func(stage string, err error) pelicanCallResult {
+		common.SysLog(common.LogText("pelican call failed: channel_id=%d model=%s stage=%s error=%v", channel.Id, modelName, stage, err))
+		return pelicanCallResult{status: model.PelicanStatusFailed, durationMs: time.Since(tik).Milliseconds()}
+	}
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/chat/completions", nil)
 	cache, err := model.GetUserCache(testUserID)
 	if err != nil {
-		return pelicanCallResult{status: model.PelicanStatusFailed, durationMs: time.Since(tik).Milliseconds()}
+		return fail("user_cache", err)
 	}
 	cache.WriteContext(c)
 	c.Set("id", testUserID)
@@ -229,35 +615,22 @@ func callPelicanModel(ctx context.Context, channel *model.Channel, modelName str
 	group, _ := model.GetUserGroup(testUserID, false)
 	c.Set("group", group)
 	if newAPIError := middleware.SetupContextForSelectedChannel(c, channel, modelName); newAPIError != nil {
-		return pelicanCallResult{status: model.PelicanStatusFailed, durationMs: time.Since(tik).Milliseconds()}
+		return fail("setup_channel", newAPIError)
 	}
 
-	maxTokens := uint(8192)
-	stream := false
-	// Reasoning models spend the whole output budget on thinking before they
-	// emit content, so ask the chat template to answer directly.
-	request := &dto.GeneralOpenAIRequest{
-		Model:               modelName,
-		Stream:              &stream,
-		MaxTokens:           &maxTokens,
-		MaxCompletionTokens: &maxTokens,
-		ChatTemplateKwargs:  json.RawMessage(`{"enable_thinking":false}`),
-		Messages: []dto.Message{
-			{Role: "user", Content: pelicanPrompt},
-		},
-	}
+	request := newPelicanChatRequest(modelName, true)
 
 	info, err := relaycommon.GenRelayInfo(c, types.RelayFormatOpenAI, request, nil)
 	if err != nil {
-		return pelicanCallResult{status: model.PelicanStatusFailed, durationMs: time.Since(tik).Milliseconds()}
+		return fail("relay_info", err)
 	}
 	info.IsChannelTest = true
 	info.InitChannelMeta(c)
 	if err := helper.ModelMappedHelper(c, info, request); err != nil {
-		return pelicanCallResult{status: model.PelicanStatusFailed, durationMs: time.Since(tik).Milliseconds()}
+		return fail("model_mapping", err)
 	}
 	if err := helper.ApplyReasoningModelSuffix(c, info, request); err != nil {
-		return pelicanCallResult{status: model.PelicanStatusFailed, durationMs: time.Since(tik).Milliseconds()}
+		return fail("reasoning_suffix", err)
 	}
 	if info.UpstreamModelName != "" {
 		request.SetModelName(info.UpstreamModelName)
@@ -265,45 +638,95 @@ func callPelicanModel(ctx context.Context, channel *model.Channel, modelName str
 
 	adaptor := relay.GetAdaptor(info.ApiType)
 	if adaptor == nil {
-		return pelicanCallResult{status: model.PelicanStatusFailed, durationMs: time.Since(tik).Milliseconds()}
+		return fail("no_adaptor", fmt.Errorf("api type %d", info.ApiType))
 	}
 	adaptor.Init(info)
-	converted, err := adaptor.ConvertOpenAIRequest(c, info, request)
-	if err != nil {
-		return pelicanCallResult{status: model.PelicanStatusFailed, durationMs: time.Since(tik).Milliseconds()}
-	}
-	jsonData, err := common.Marshal(converted)
-	if err != nil {
-		return pelicanCallResult{status: model.PelicanStatusFailed, durationMs: time.Since(tik).Milliseconds()}
-	}
-	if len(info.ParamOverride) > 0 {
-		jsonData, err = relaycommon.ApplyParamOverrideWithRelayInfo(jsonData, info)
-		if err != nil {
-			return pelicanCallResult{status: model.PelicanStatusFailed, durationMs: time.Since(tik).Milliseconds()}
-		}
-	}
-	c.Request.Body = io.NopCloser(bytes.NewBuffer(jsonData))
 
-	resp, err := adaptor.DoRequest(c, info, bytes.NewBuffer(jsonData))
-	if err != nil {
-		return pelicanCallResult{status: model.PelicanStatusFailed, durationMs: time.Since(tik).Milliseconds()}
+	send := func(request *dto.GeneralOpenAIRequest) (*http.Response, *pelicanCallResult) {
+		converted, err := adaptor.ConvertOpenAIRequest(c, info, request)
+		if err != nil {
+			result := fail("convert_request", err)
+			return nil, &result
+		}
+		jsonData, err := common.Marshal(converted)
+		if err != nil {
+			result := fail("marshal", err)
+			return nil, &result
+		}
+		if len(info.ParamOverride) > 0 {
+			jsonData, err = relaycommon.ApplyParamOverrideWithRelayInfo(jsonData, info)
+			if err != nil {
+				result := fail("param_override", err)
+				return nil, &result
+			}
+		}
+		c.Request.Body = io.NopCloser(bytes.NewBuffer(jsonData))
+
+		resp, err := adaptor.DoRequest(c, info, bytes.NewBuffer(jsonData))
+		if err != nil {
+			result := fail("do_request", err)
+			return nil, &result
+		}
+		httpResp, ok := resp.(*http.Response)
+		if !ok || httpResp == nil {
+			result := fail("bad_response", fmt.Errorf("unexpected response type %T", resp))
+			return nil, &result
+		}
+		return httpResp, nil
 	}
-	httpResp, ok := resp.(*http.Response)
-	if !ok || httpResp == nil {
-		return pelicanCallResult{status: model.PelicanStatusFailed, durationMs: time.Since(tik).Milliseconds()}
+
+	// Providers disagree on the name of the "answer without thinking" switch,
+	// so the first request carries every known spelling. A strict
+	// OpenAI-compatible server rejects unknown fields with 400/422 and names the
+	// argument, so only that hint is dropped and the call is retried with the
+	// remaining switches. The plain request is reached only when every hint has
+	// been rejected.
+	var httpResp *http.Response
+	var failure *pelicanCallResult
+	for attempt := range pelicanThinkingHintCount + 1 {
+		httpResp, failure = send(request)
+		if failure != nil || httpResp.StatusCode != http.StatusBadRequest && httpResp.StatusCode != http.StatusUnprocessableEntity {
+			break
+		}
+		body, _ := io.ReadAll(io.LimitReader(httpResp.Body, 2048))
+		_ = httpResp.Body.Close()
+		if hint := clearPelicanThinkingHint(request, string(body)); hint != "" {
+			common.SysLog(common.LogText("pelican upstream rejected thinking hint, retrying without it: channel_id=%d model=%s hint=%s status=%d attempt=%d body=%s", channel.Id, modelName, hint, httpResp.StatusCode, attempt, string(body)))
+			continue
+		}
+		if attempt == 0 {
+			// Some providers reject the request without naming the offending
+			// argument. Drop the two extra switches once and keep the two the
+			// drawing relies on most, then fail if that is rejected too.
+			request.EnableThinking = nil
+			request.ReasoningEffort = ""
+			common.SysLog(common.LogText("pelican upstream rejected thinking hints without naming one, retrying with fewer: channel_id=%d model=%s status=%d body=%s", channel.Id, modelName, httpResp.StatusCode, string(body)))
+			continue
+		}
+		// The rejection is not about the thinking hints; keep the response
+		// for the shared failure path instead of sending it again.
+		httpResp.Body = io.NopCloser(bytes.NewReader(body))
+		break
+	}
+	if failure != nil {
+		return *failure
 	}
 	if httpResp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(httpResp.Body, 2048))
+		common.SysLog(common.LogText("pelican upstream non-200: channel_id=%d model=%s status=%d body=%s", channel.Id, modelName, httpResp.StatusCode, string(body)))
+		httpResp.Body = io.NopCloser(bytes.NewReader(body))
 		_ = service.RelayErrorHandler(c.Request.Context(), httpResp, true)
-		return pelicanCallResult{status: model.PelicanStatusFailed, durationMs: time.Since(tik).Milliseconds()}
+		return fail("upstream_status", fmt.Errorf("status %d", httpResp.StatusCode))
 	}
 	if _, respErr := adaptor.DoResponse(c, httpResp, info); respErr != nil {
-		return pelicanCallResult{status: model.PelicanStatusFailed, durationMs: time.Since(tik).Milliseconds()}
+		return fail("do_response", respErr)
 	}
 
 	svg, ok := extractPelicanSVG(pelicanResponseText(w.Body.Bytes()))
 	durationMs := time.Since(tik).Milliseconds()
 	if !ok {
-		return pelicanCallResult{status: model.PelicanStatusFailed, durationMs: durationMs}
+		common.SysLog(common.LogText("pelican response without svg: channel_id=%d model=%s body=%.600s", channel.Id, modelName, w.Body.String()))
+		return fail("extract_svg", nil)
 	}
 	return pelicanCallResult{status: model.PelicanStatusSuccess, svg: svg, durationMs: durationMs}
 }
@@ -402,7 +825,7 @@ func RunPelicanGroup(ctx context.Context, group string) (pelicanRunSummary, erro
 				ChannelId:  channel.Id,
 				ModelName:  modelName,
 				Status:     result.status,
-				Svg:        result.svg,
+				Svg:        model.PelicanSVG(result.svg),
 				DurationMs: result.durationMs,
 				CreatedAt:  common.GetTimestamp(),
 			}
@@ -531,6 +954,7 @@ type pelicanGroupItem struct {
 	Enabled         bool                 `json:"enabled"`
 	IntervalMinutes int                  `json:"interval_minutes"`
 	NextAt          int64                `json:"next_at"`
+	Running         bool                 `json:"running"`
 	Channels        []pelicanChannelItem `json:"channels"`
 }
 
@@ -672,6 +1096,7 @@ func GetPelicanChannels(c *gin.Context) {
 			Enabled:         config.Enabled,
 			IntervalMinutes: config.IntervalMinutes,
 			NextAt:          config.NextAt,
+			Running:         pelicanGroupRunning(config.Group),
 			Channels:        groupChannels,
 		})
 	}
@@ -715,7 +1140,9 @@ func GetPelicanArtwork(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
-	c.Data(http.StatusOK, "image/svg+xml; charset=utf-8", []byte(artwork.Svg))
+	// Normalize on read as well so artwork stored before this fix renders with
+	// its animations instead of as an invalid document.
+	c.Data(http.StatusOK, "image/svg+xml; charset=utf-8", []byte(normalizePelicanSVG(string(artwork.Svg))))
 }
 
 // GetPelicanConfig lists every user group with its schedule, the channels in

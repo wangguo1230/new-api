@@ -19,89 +19,182 @@ For commercial licensing, please contact support@quantumnous.com
 import { api } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
-export type ReconciliationPeriodType =
-  | 'today'
-  | 'week'
-  | 'month'
-  | 'year'
-  | 'custom'
-
 export type ReconciliationUpstreamType = 'new-api' | 'sub2api' | 'unknown'
 
 export type ReconciliationStatus = 'exact' | 'estimated' | 'unavailable'
 
-export interface ReconciliationPeriod {
-  type: ReconciliationPeriodType
-  start: number
-  end: number
-  timezone: string
-}
-
-export interface ReconciliationSummary {
-  local_cost: number
-  upstream_cost: number
-  diff: number
-  anomaly_channels: number
-  channel_count: number
-}
-
-export interface ReconciliationChannel {
+export interface ReconciliationDailyChannel {
   channel_id: number
   channel_name: string
   channel_type: number
   upstream_type: ReconciliationUpstreamType
   local_cost: number
   upstream_cost: number | null
-  diff: number | null
+  profit: number | null
   upstream_balance: number | null
   status: ReconciliationStatus
   reason: string
-  anomaly: boolean
+  balance_low?: boolean
 }
 
-export interface ReconciliationOverview {
-  period: ReconciliationPeriod
-  summary: ReconciliationSummary
-  channels: ReconciliationChannel[]
+export interface ReconciliationDailySummary {
+  local_cost: number
+  covered_local_cost: number
+  upstream_cost: number
+  profit: number
+  covered_channels: number
+  channel_count: number
+  loss_channels: number
+  unavailable_channels: number
+}
+
+export interface ReconciliationDaily {
+  date: string
+  is_today: boolean
+  timezone: string
+  finalized_at: number | null
+  summary: ReconciliationDailySummary
+  channels: ReconciliationDailyChannel[]
+  note: string
   generated_at: number
 }
 
-export interface ReconciliationDailyPoint {
+export interface ReconciliationHistoryPoint {
   date: string
   local_cost: number
-  upstream_cost: number | null
-  diff: number | null
+  upstream_cost: number
+  profit: number
+  covered_channels: number
+  channel_count: number
+  finalized: boolean
 }
 
-export interface ReconciliationSnapshotInfo {
-  available: boolean
-  oldest_captured_at: number | null
-  newest_captured_at: number | null
+export interface ReconciliationHistorySummary {
+  local_cost: number
+  upstream_cost: number
+  profit: number
+  days: number
 }
 
-export interface ReconciliationDetail {
-  channel: ReconciliationChannel
-  period: ReconciliationPeriod
-  daily: ReconciliationDailyPoint[]
-  snapshot: ReconciliationSnapshotInfo
+export interface ReconciliationHistory {
+  start_date: string
+  end_date: string
+  days: number
+  summary: ReconciliationHistorySummary
+  points: ReconciliationHistoryPoint[]
   note: string
+  generated_at: number
 }
 
-export interface ReconciliationSnapshotCapture {
-  queried: number
-  succeeded: number
-  failed: number
-  errors: {
-    channel_id: number
-    channel_name: string
-    error: string
-  }[]
+export interface ReconciliationRangeChannel extends ReconciliationDailyChannel {
+  covered_days: number
+  total_days: number
+  exact_days: number
+  estimated_days: number
+  unavailable_days: number
+  key_rotation_count: number
+  adjusted: boolean
 }
 
-export interface ReconciliationQuery {
-  period: ReconciliationPeriodType
-  start: number
-  end: number
+export interface ReconciliationDuplicateKeyGroup {
+  channel_ids: number[]
+  channel_names: string[]
+}
+
+export interface ReconciliationRange {
+  start_date: string
+  end_date: string
+  days: number
+  summary: ReconciliationDailySummary
+  channels: ReconciliationRangeChannel[]
+  duplicate_key_groups: ReconciliationDuplicateKeyGroup[]
+  note: string
+  generated_at: number
+}
+
+export interface ReconciliationCoverage {
+  start_date: string
+  end_date: string
+  total_days: number
+  existing_dates: string[]
+  completed_dates: string[]
+  missing_dates: string[]
+}
+
+export interface ReconciliationDifferenceRow {
+  date: string
+  channel_id: number
+  channel_name: string
+  upstream_type: ReconciliationUpstreamType
+  local_cost: number
+  upstream_cost: number | null
+  profit: number | null
+  status: ReconciliationStatus
+  reason: string
+  reason_category: string
+  note: string
+  manual_upstream_cost: number | null
+  handled_at: number | null
+}
+
+export interface ReconciliationDifferences {
+  start_date: string
+  end_date: string
+  threshold: number
+  rows: ReconciliationDifferenceRow[]
+  pending: number
+  generated_at: number
+}
+
+export interface ReconciliationDifferenceUpdate {
+  date: string
+  channel_id: number
+  reason_category?: string
+  note?: string
+  manual_upstream_cost?: number | null
+  clear_manual_cost?: boolean
+  handled?: boolean | null
+}
+
+export interface ReconciliationTaskStatus {
+  interval_minutes: number
+  last_run_at: number | null
+  last_finished_at: number | null
+  last_status: string
+  last_error: string
+  next_run_at: number | null
+  recent_failures: number
+  running: boolean
+}
+
+export type ReconciliationBreakdownDimension = 'model' | 'user' | 'group'
+
+export interface ReconciliationBreakdownRow {
+  key: string
+  label: string
+  local_cost: number
+  upstream_cost: number
+  profit: number
+  share: number
+}
+
+export interface ReconciliationBreakdown {
+  start_date: string
+  end_date: string
+  dimension: ReconciliationBreakdownDimension
+  channel_id: number
+  rows: ReconciliationBreakdownRow[]
+  unallocated_upstream: number
+  note: string
+  generated_at: number
+}
+
+export interface ReconciliationKeyHistoryEntry {
+  fingerprint: string
+  key_masked: string
+  first_seen_at: number
+  last_seen_at: number
+  current: boolean
 }
 
 interface ApiEnvelope<T> {
@@ -109,37 +202,113 @@ interface ApiEnvelope<T> {
   data: T
 }
 
-export async function getReconciliationOverview(
-  params: ReconciliationQuery,
+export async function getReconciliationDaily(
+  date: string,
   signal?: AbortSignal
-): Promise<ReconciliationOverview> {
-  const res = await api.get<ApiEnvelope<ReconciliationOverview>>(
-    '/api/channel/reconciliation/overview',
+): Promise<ReconciliationDaily> {
+  const res = await api.get<ApiEnvelope<ReconciliationDaily>>(
+    '/api/channel/reconciliation/daily',
+    { params: { date }, signal }
+  )
+  return requireServerSuccess(res.data).data
+}
+
+export async function getReconciliationHistory(
+  startDate: string,
+  endDate: string,
+  signal?: AbortSignal
+): Promise<ReconciliationHistory> {
+  const res = await api.get<ApiEnvelope<ReconciliationHistory>>(
+    '/api/channel/reconciliation/history',
+    { params: { start_date: startDate, end_date: endDate }, signal }
+  )
+  return requireServerSuccess(res.data).data
+}
+
+export async function getReconciliationRange(
+  startDate: string,
+  endDate: string,
+  signal?: AbortSignal
+): Promise<ReconciliationRange> {
+  const res = await api.get<ApiEnvelope<ReconciliationRange>>(
+    '/api/channel/reconciliation/range',
+    { params: { start_date: startDate, end_date: endDate }, signal }
+  )
+  return requireServerSuccess(res.data).data
+}
+
+export async function getReconciliationCoverage(
+  startDate: string,
+  endDate: string,
+  signal?: AbortSignal
+): Promise<ReconciliationCoverage> {
+  const res = await api.get<ApiEnvelope<ReconciliationCoverage>>(
+    '/api/channel/reconciliation/coverage',
+    { params: { start_date: startDate, end_date: endDate }, signal }
+  )
+  return requireServerSuccess(res.data).data
+}
+
+export async function refreshReconciliationRange(
+  startDate: string,
+  endDate: string
+): Promise<ReconciliationRange> {
+  const res = await api.post<ApiEnvelope<ReconciliationRange>>(
+    '/api/channel/reconciliation/range/refresh',
+    null,
+    { params: { start_date: startDate, end_date: endDate } }
+  )
+  return requireServerSuccess(res.data).data
+}
+
+export async function getReconciliationDifferences(
+  startDate: string,
+  endDate: string,
+  threshold: number,
+  signal?: AbortSignal
+): Promise<ReconciliationDifferences> {
+  const res = await api.get<ApiEnvelope<ReconciliationDifferences>>(
+    '/api/channel/reconciliation/differences',
     {
-      params: {
-        period: params.period,
-        start: params.start,
-        end: params.end,
-      },
+      params: { start_date: startDate, end_date: endDate, threshold },
       signal,
     }
   )
   return requireServerSuccess(res.data).data
 }
 
-export async function getReconciliationDetail(
+export async function updateReconciliationDifference(
+  payload: ReconciliationDifferenceUpdate
+): Promise<ReconciliationDifferenceRow> {
+  const res = await api.post<ApiEnvelope<ReconciliationDifferenceRow>>(
+    '/api/channel/reconciliation/differences',
+    payload
+  )
+  return requireServerSuccess(res.data).data
+}
+
+export async function getReconciliationTaskStatus(): Promise<ReconciliationTaskStatus> {
+  const res = await api.get<ApiEnvelope<ReconciliationTaskStatus>>(
+    '/api/channel/reconciliation/status'
+  )
+  return requireServerSuccess(res.data).data
+}
+
+export async function getReconciliationBreakdown(
+  startDate: string,
+  endDate: string,
+  dimension: ReconciliationBreakdownDimension,
   channelId: number,
-  params: ReconciliationQuery,
   signal?: AbortSignal
-): Promise<ReconciliationDetail> {
-  const res = await api.get<ApiEnvelope<ReconciliationDetail>>(
-    '/api/channel/reconciliation/detail',
+): Promise<ReconciliationBreakdown> {
+  const res = await api.get<ApiEnvelope<ReconciliationBreakdown>>(
+    '/api/channel/reconciliation/breakdown',
     {
       params: {
+        start_date: startDate,
+        end_date: endDate,
+        dimension,
         channel_id: channelId,
-        period: params.period,
-        start: params.start,
-        end: params.end,
       },
       signal,
     }
@@ -147,9 +316,24 @@ export async function getReconciliationDetail(
   return requireServerSuccess(res.data).data
 }
 
-export async function captureReconciliationSnapshot(): Promise<ReconciliationSnapshotCapture> {
-  const res = await api.post<ApiEnvelope<ReconciliationSnapshotCapture>>(
-    '/api/channel/reconciliation/snapshot'
+export async function getReconciliationKeyHistory(
+  channelId: number,
+  signal?: AbortSignal
+): Promise<ReconciliationKeyHistoryEntry[]> {
+  const res = await api.get<ApiEnvelope<ReconciliationKeyHistoryEntry[]>>(
+    '/api/channel/reconciliation/keys',
+    { params: { channel_id: channelId }, signal }
   )
   return requireServerSuccess(res.data).data
+}
+
+export async function downloadReconciliationCsv(
+  startDate: string,
+  endDate: string
+): Promise<Blob> {
+  const res = await api.get<Blob>('/api/channel/reconciliation/export', {
+    params: { start_date: startDate, end_date: endDate },
+    responseType: 'blob',
+  })
+  return res.data
 }

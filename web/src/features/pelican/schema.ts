@@ -41,6 +41,7 @@ export const pelicanGroupSchema = z.object({
   enabled: z.boolean().catch(false),
   interval_minutes: z.number().catch(PELICAN_DEFAULT_INTERVAL),
   next_at: z.number().catch(0),
+  running: z.boolean().catch(false),
   channels: z.array(pelicanChannelSchema).catch([]),
 })
 

@@ -152,11 +152,9 @@ func (channelReconcileHandler) Type() string { return model.SystemTaskTypeChanne
 func (channelReconcileHandler) Enabled() bool { return true }
 
 func (channelReconcileHandler) Interval() time.Duration {
-	minutes := common.GetEnvOrDefault("CHANNEL_RECONCILE_SNAPSHOT_INTERVAL_MINUTES", 30)
-	if minutes < 1 {
-		minutes = 30
-	}
-	return time.Duration(minutes) * time.Minute
+	// The base cadence runs during the day; around midnight it tightens so the
+	// counter reading still lands within reconcileDayBoundaryTolerance.
+	return service.ChannelReconcileCurrentInterval()
 }
 
 func (channelReconcileHandler) NewPayload() any { return nil }
@@ -166,6 +164,16 @@ func (channelReconcileHandler) Run(ctx context.Context, task *model.SystemTask, 
 	if err == nil {
 		if _, cleanupErr := service.CleanupChannelReconcileSnapshots(400); cleanupErr != nil {
 			common.SysLog(common.LogText("channel reconcile snapshot cleanup failed: %v", cleanupErr))
+		}
+		if _, ledgerErr := service.RefreshTodayChannelReconcileDaily(); ledgerErr != nil {
+			common.SysLog(common.LogText("channel reconcile daily ledger refresh failed: %v", ledgerErr))
+		}
+		// Close the books of the previous day once midnight passed, so a day
+		// is never left unfinalized when the ledger simply stopped refreshing.
+		if settled, settleErr := service.SettleYesterdayChannelReconcileDaily(); settleErr != nil {
+			common.SysLog(common.LogText("channel reconcile yesterday ledger settle failed: %v", settleErr))
+		} else if settled {
+			common.SysLog(common.LogText("channel reconcile yesterday ledger settled"))
 		}
 	}
 	status := model.SystemTaskStatusSucceeded

@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import {
   Bird,
   CircleDashed,
-  Clock3,
+  Maximize2,
   RefreshCw,
   TriangleAlert,
   Type,
@@ -10,6 +10,7 @@ import {
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Dialog } from '@/components/dialog'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
@@ -204,12 +205,14 @@ function ModelPlate(props: {
   model: PelicanModel
   index: number
   channel: PelicanChannel
+  running: boolean
 }) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language) ?? 'en'
   const [selectedId, setSelectedId] = useState<number | undefined>(
     props.model.results[0]?.id
   )
+  const [previewOpen, setPreviewOpen] = useState(false)
 
   useEffect(() => {
     if (!props.model.results.some((result) => result.id === selectedId)) {
@@ -220,45 +223,72 @@ function ModelPlate(props: {
   const selected =
     props.model.results.find((result) => result.id === selectedId) ??
     latestResult(props.model)
+  // The card keeps one line for the model and one line for every test fact.
+  const testedAt = formatDateTime(selected?.created_at ?? 0, locale)
+  const duration = formatDuration(selected?.duration_ms ?? 0)
+  const meta = `${props.channel.name} · #${props.channel.id} · ${testedAt} · ${duration}`
+  const artworkAlt = t('Animated SVG artwork for {{model}} in {{channel}}', {
+    model: props.model.name,
+    channel: props.channel.name,
+  })
 
   return (
     <article
       className={cn(
-        'group flex flex-col overflow-hidden rounded-2xl border shadow-sm transition duration-300 hover:-translate-y-0.5 hover:shadow-md',
+        'group flex flex-col overflow-hidden rounded-xl border shadow-sm transition duration-300 hover:-translate-y-0.5 hover:shadow-md',
         props.channel.removed
           ? 'border-slate-300/70 bg-slate-100/70 dark:border-white/10 dark:bg-slate-900/60'
           : 'border-slate-200/80 bg-white/85 dark:border-white/10 dark:bg-slate-900/80'
       )}
     >
-      <div className='relative aspect-[4/3] overflow-hidden border-b border-slate-200/70 bg-[linear-gradient(135deg,rgba(251,248,240,0.9),rgba(240,235,224,0.6))] dark:border-white/10 dark:bg-slate-950'>
+      <div className='relative aspect-[3/2] overflow-hidden border-b border-slate-200/70 bg-[linear-gradient(135deg,rgba(251,248,240,0.9),rgba(240,235,224,0.6))] dark:border-white/10 dark:bg-slate-950'>
         <div
           aria-hidden
           className='pointer-events-none absolute inset-0 opacity-60 [background-image:repeating-linear-gradient(45deg,rgba(120,90,40,0.05)_0,rgba(120,90,40,0.05)_1px,transparent_1px,transparent_10px)] dark:opacity-20'
         />
         <div
           className={cn(
-            'absolute inset-0 flex items-center justify-center p-4',
+            'absolute inset-0 flex items-center justify-center p-3',
             props.channel.removed && 'grayscale'
           )}
         >
           {selected?.status === 'success' ? (
-            <PelicanArtwork
-              resultId={selected.id}
-              alt={t('Animated SVG artwork for {{model}} in {{channel}}', {
+            <button
+              type='button'
+              onClick={() => setPreviewOpen(true)}
+              aria-label={t('Enlarge {{model}} artwork from {{channel}}', {
                 model: props.model.name,
                 channel: props.channel.name,
               })}
-            />
+              className='size-full cursor-zoom-in p-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-amber-600 dark:focus-visible:outline-amber-400'
+            >
+              <PelicanArtwork resultId={selected.id} alt={artworkAlt} />
+            </button>
           ) : (
             <ArtworkPlaceholder result={selected ?? null} locale={locale} />
           )}
         </div>
+        {selected?.status === 'success' && (
+          <span
+            aria-hidden
+            className='pointer-events-none absolute right-2.5 bottom-2.5 rounded-md bg-slate-900/45 p-1 text-white opacity-0 backdrop-blur-sm transition group-hover:opacity-100'
+          >
+            <Maximize2 className='size-3.5' />
+          </span>
+        )}
         <div className='absolute top-3 left-3'>
           {selected ? (
             <StatusPill status={selected.status} />
           ) : (
-            <span className='rounded-full bg-slate-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-500/25 ring-inset backdrop-blur-sm dark:text-slate-300'>
-              {t('Pending')}
+            <span
+              className={cn(
+                'rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1 ring-inset backdrop-blur-sm',
+                props.running
+                  ? 'bg-amber-500/15 text-amber-800 ring-amber-600/30 dark:text-amber-300'
+                  : 'bg-slate-500/10 text-slate-600 ring-slate-500/25 dark:text-slate-300'
+              )}
+            >
+              {props.running ? t('Testing') : t('Pending')}
             </span>
           )}
         </div>
@@ -267,33 +297,42 @@ function ModelPlate(props: {
         </span>
         {props.channel.removed && <RemovedOverlay />}
       </div>
-      <div className='flex flex-1 flex-col gap-2 p-3.5'>
-        <h3
-          className={cn(
-            'truncate font-mono text-sm font-semibold',
-            props.channel.removed && 'text-muted-foreground'
-          )}
-          title={props.model.name}
-        >
-          {props.model.name}
-        </h3>
-        <div className='text-muted-foreground flex min-w-0 items-center gap-1.5 text-[11px]'>
-          <span className='truncate' title={props.channel.name}>
-            {props.channel.name}
-          </span>
-          <span aria-hidden>·</span>
-          <span className='shrink-0 font-mono'>#{props.channel.id}</span>
+      <div className='flex flex-1 flex-col gap-1.5 px-2.5 py-2'>
+        <div className='flex min-w-0 items-center gap-1.5'>
+          <h3
+            className={cn(
+              'min-w-0 flex-1 truncate font-mono text-[13px] font-semibold',
+              props.channel.removed && 'text-muted-foreground'
+            )}
+            title={props.model.name}
+          >
+            {props.model.name}
+          </h3>
           {props.channel.removed && (
-            <span className='ml-auto shrink-0 rounded border border-rose-500/60 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600 dark:text-rose-400'>
+            <span className='shrink-0 rounded border border-rose-500/60 px-1 py-0.5 text-[10px] font-semibold text-rose-600 dark:text-rose-400'>
               {t('Excluded')}
             </span>
           )}
         </div>
-        <div className='text-muted-foreground flex items-center gap-1.5 text-xs'>
-          <Clock3 aria-hidden className='size-3.5' />
-          <span>{formatDateTime(selected?.created_at ?? 0, locale)}</span>
-          <span aria-hidden>·</span>
-          <span>{formatDuration(selected?.duration_ms ?? 0)}</span>
+        <div
+          className='text-muted-foreground flex min-w-0 items-center gap-1 text-[11px] whitespace-nowrap'
+          title={meta}
+        >
+          <span className='min-w-0 truncate' title={props.channel.name}>
+            {props.channel.name}
+          </span>
+          <span aria-hidden className='shrink-0'>
+            ·
+          </span>
+          <span className='shrink-0 font-mono'>#{props.channel.id}</span>
+          <span aria-hidden className='shrink-0'>
+            ·
+          </span>
+          <span className='shrink-0'>{testedAt}</span>
+          <span aria-hidden className='shrink-0'>
+            ·
+          </span>
+          <span className='shrink-0 tabular-nums'>{duration}</span>
         </div>
         <HistoryStrip
           model={props.model}
@@ -302,6 +341,21 @@ function ModelPlate(props: {
           onSelect={setSelectedId}
         />
       </div>
+      {selected?.status === 'success' && (
+        <Dialog
+          open={previewOpen}
+          onOpenChange={setPreviewOpen}
+          title={<span className='font-mono'>{props.model.name}</span>}
+          description={meta}
+          contentClassName='sm:max-w-4xl'
+          contentHeight='min(72vh, 720px)'
+          bodyClassName='h-full'
+        >
+          <div className='flex h-full items-center justify-center rounded-lg border border-slate-200/70 bg-white/80 p-2 dark:border-white/10 dark:bg-slate-950/60'>
+            <PelicanArtwork resultId={selected.id} alt={artworkAlt} />
+          </div>
+        </Dialog>
+      )}
     </article>
   )
 }
@@ -346,19 +400,29 @@ function GroupSection(props: { group: PelicanGroup; index: number }) {
             )}
           </p>
         </div>
+        {props.group.running && (
+          <span className='inline-flex shrink-0 items-center gap-1 self-center rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-600/25 ring-inset dark:text-amber-300'>
+            <span
+              aria-hidden
+              className='size-1.5 animate-pulse rounded-full bg-amber-600'
+            />
+            {t('Testing')}
+          </span>
+        )}
       </div>
       {emptyText ? (
         <p className='text-muted-foreground rounded-lg border border-dashed border-slate-300/70 px-4 py-5 text-center text-xs dark:border-white/10'>
           {emptyText}
         </p>
       ) : (
-        <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4'>
+        <div className='grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4'>
           {plates.map((plate, index) => (
             <ModelPlate
               key={`${plate.channel.id}-${plate.model.name}`}
               model={plate.model}
               index={index}
               channel={plate.channel}
+              running={props.group.running}
             />
           ))}
         </div>

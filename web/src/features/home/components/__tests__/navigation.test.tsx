@@ -63,7 +63,7 @@ describe('songsong landing navigation', () => {
   it('directs signed-out primary actions to registration', async () => {
     await renderWithRouter(<SongsongLanding isAuthenticated={false} />)
 
-    const actions = screen.getAllByRole('link', { name: 'Get Started' })
+    const actions = screen.getAllByRole('button', { name: 'Get Started' })
     expect(actions.length).toBeGreaterThan(0)
     actions.forEach((action) => {
       expect(action).toHaveAttribute('href', '/sign-up')
@@ -73,7 +73,7 @@ describe('songsong landing navigation', () => {
   it('directs authenticated primary actions to the dashboard', async () => {
     await renderWithRouter(<SongsongLanding isAuthenticated />)
 
-    const actions = screen.getAllByRole('link', { name: 'Go to Dashboard' })
+    const actions = screen.getAllByRole('button', { name: 'Go to Dashboard' })
     expect(actions.length).toBeGreaterThan(0)
     actions.forEach((action) => {
       expect(action).toHaveAttribute('href', '/dashboard')
@@ -83,13 +83,26 @@ describe('songsong landing navigation', () => {
   it('provides valid targets for the landing page navigation', async () => {
     await renderWithRouter(<SongsongLanding isAuthenticated={false} />)
 
-    expect(screen.getByRole('link', { name: /Models 01/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Models' })).toHaveAttribute(
       'href',
-      '#models'
+      '/pricing'
     )
     for (const id of ['top', 'models', 'integration', 'services', 'about']) {
       expect(document.querySelector(`#${id}`)).not.toBeNull()
     }
+  })
+
+  it('switches the API request preview when a protocol is selected', async () => {
+    const user = userEvent.setup()
+    await renderWithRouter(<SongsongLanding isAuthenticated={false} />)
+
+    const geminiTab = screen.getByRole('tab', { name: 'Gemini' })
+    expect(geminiTab).toHaveAttribute('aria-selected', 'false')
+
+    await user.click(geminiTab)
+
+    expect(geminiTab).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('"candidates"')
   })
 
   it('opens the mobile menu and closes it after selecting a section', async () => {
