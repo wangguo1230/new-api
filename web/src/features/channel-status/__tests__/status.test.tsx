@@ -107,8 +107,9 @@ it('shows missing measurements without inventing samples', async () => {
         {
           id: 1,
           name: 'West',
+          type: 1,
           model: 'model-b',
-          status: 'disabled',
+          status: 'unknown',
           latency_ms: null,
           availability: null,
           history: [],
@@ -117,7 +118,7 @@ it('shows missing measurements without inventing samples', async () => {
     },
   })
   renderPage()
-  expect(await screen.findByText('Disabled')).toBeVisible()
+  expect(await screen.findByText('Unknown')).toBeVisible()
   expect(screen.getAllByText('—')).toHaveLength(2)
   expect(within(screen.getByRole('figure')).getByText('No Data')).toBeVisible()
 })

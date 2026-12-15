@@ -68,19 +68,16 @@ func PublicChannelStatuses(ctx context.Context, now time.Time, days int) ([]Publ
 	days = NormalizeChannelStatusDays(days)
 	window := time.Duration(days) * 24 * time.Hour
 	db := DB.WithContext(ctx)
+	// Disabled channels are not monitored, so the status page only lists enabled ones.
 	var channels []Channel
-	if err := db.Select("id", "name", "type", "models", "status").Order("id").Find(&channels).Error; err != nil {
+	if err := db.Select("id", "name", "type", "models").Where("status = ?", common.ChannelStatusEnabled).Order("id").Find(&channels).Error; err != nil {
 		return nil, err
 	}
 	out := make([]PublicChannelStatus, len(channels))
 	byID := make(map[int]int, len(channels))
 	for i, ch := range channels {
 		model, _, _ := strings.Cut(ch.Models, ",")
-		status := "unknown"
-		if ch.Status == common.ChannelStatusManuallyDisabled || ch.Status == common.ChannelStatusAutoDisabled {
-			status = "disabled"
-		}
-		out[i] = PublicChannelStatus{ID: ch.Id, Name: ch.Name, Type: ch.Type, Model: strings.TrimSpace(model), Status: status, History: []PublicChannelStatusSample{}}
+		out[i] = PublicChannelStatus{ID: ch.Id, Name: ch.Name, Type: ch.Type, Model: strings.TrimSpace(model), Status: "unknown", History: []PublicChannelStatusSample{}}
 		byID[ch.Id] = i
 	}
 	rows, err := db.Model(&ChannelTestSample{}).Select("channel_id, succeeded, latency_ms").Where("tested_at BETWEEN ? AND ?", now.Add(-window).Unix(), now.Unix()).Order("tested_at DESC, id DESC").Rows()
@@ -103,11 +100,9 @@ func PublicChannelStatuses(ctx context.Context, now time.Time, days int) ([]Publ
 		ch := &out[i]
 		if counts[i].total == 0 {
 			ch.LatencyMs = &ms
-			if ch.Status != "disabled" {
-				ch.Status = "unhealthy"
-				if ok {
-					ch.Status = "healthy"
-				}
+			ch.Status = "unhealthy"
+			if ok {
+				ch.Status = "healthy"
 			}
 		}
 		counts[i].total++
