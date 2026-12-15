@@ -60,33 +60,36 @@ func TestGemini4NeonBuiltinBilling(t *testing.T) {
 	assert.Equal(t, 1680, result.ActualQuotaAfterGroup)
 }
 
-func TestGemini4CarbonBuiltinBilling(t *testing.T) {
-	expression, ok := billing_setting.GetBuiltinBillingExpr("gemini-4-carbon")
-	require.True(t, ok)
-
+func TestGemini4CarbonAndArgonBuiltinBilling(t *testing.T) {
 	cutover := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
 	usage := &dto.Usage{
 		PromptTokens:        1000,
 		CompletionTokens:    100,
 		PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 400},
 	}
-	params := service.BuildTieredTokenParams(usage, false, billingexpr.UsedVars(expression))
-	for _, tc := range []struct {
-		at   time.Time
-		tier string
-		cost float64
-	}{
-		{cutover.Add(-time.Nanosecond), "introductory", 2240},
-		{cutover, "standard", 4480},
-	} {
-		t.Run(tc.tier, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				time.Sleep(time.Until(tc.at))
-				cost, trace, err := billingexpr.RunExpr(expression, params)
-				require.NoError(t, err)
-				assert.Equal(t, tc.tier, trace.MatchedTier)
-				assert.Equal(t, tc.cost, cost)
-			})
+	for _, name := range []string{"gemini-4-carbon", "gemini-4-argon"} {
+		t.Run(name, func(t *testing.T) {
+			expression, ok := billing_setting.GetBuiltinBillingExpr(name)
+			require.True(t, ok)
+			params := service.BuildTieredTokenParams(usage, false, billingexpr.UsedVars(expression))
+			for _, tc := range []struct {
+				at   time.Time
+				tier string
+				cost float64
+			}{
+				{cutover.Add(-time.Nanosecond), "introductory", 2240},
+				{cutover, "standard", 4480},
+			} {
+				t.Run(tc.tier, func(t *testing.T) {
+					synctest.Test(t, func(t *testing.T) {
+						time.Sleep(time.Until(tc.at))
+						cost, trace, err := billingexpr.RunExpr(expression, params)
+						require.NoError(t, err)
+						assert.Equal(t, tc.tier, trace.MatchedTier)
+						assert.Equal(t, tc.cost, cost)
+					})
+				})
+			}
 		})
 	}
 }

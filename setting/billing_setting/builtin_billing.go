@@ -13,6 +13,9 @@ const gemini4HydrogenExpr = `tier("standard", p * 1.5 + c * 7.5 + cr * 0.075)`
 
 const gemini4NeonExpr = `tier("standard", p * 3 + c * 15 + cr * 0.15)`
 
+// Carbon and Argon switch to standard pricing at midnight Pacific Time.
+const gemini4CarbonArgonExpr = `now() < date("2026-12-01T08:00:00Z") ? tier("introductory", p * 2 + c * 10 + cr * 0.1) : tier("standard", p * 4 + c * 20 + cr * 0.2)`
+
 // Built-in token prices use actual USD per million tokens. Keep new model
 // defaults here instead of splitting them across the legacy ratio tables.
 var builtinBillingExpr = map[string]string{
@@ -25,9 +28,10 @@ var builtinBillingExpr = map[string]string{
 	"gemini-4-hydrogen":       gemini4HydrogenExpr,
 	"gemini-4-hydrogen-xhigh": gemini4HydrogenExpr,
 	// https://aistudio.google.com/docs/pricing#gemini-4-carbon (Standard).
-	// Use midnight Pacific Time, the start of the Google Cloud billing day.
-	// Carbon only supports implicit caching.
-	"gemini-4-carbon": `now() < date("2026-12-01T08:00:00Z") ? tier("introductory", p * 2 + c * 10 + cr * 0.1) : tier("standard", p * 4 + c * 20 + cr * 0.2)`,
+	// https://aistudio.google.com/docs/pricing#gemini-4-argon (Standard).
+	// Both models only support implicit caching.
+	"gemini-4-carbon": gemini4CarbonArgonExpr,
+	"gemini-4-argon":  gemini4CarbonArgonExpr,
 	// https://platform.claude.com/docs/en/about-claude/pricing (Standard, 2026-11-10).
 	// The full 1M context window uses the same rates; cc and cc1h are the
 	// 5m and 1h cache writes. Incoming speed/inference_geo may be filtered by
