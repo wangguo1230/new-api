@@ -31,6 +31,7 @@ const channel = z.object({
   name: z.string(),
   type: z.number().nullish().catch(null),
   model: z.string().nullish(),
+  groups: z.array(z.string()).nullish().catch(null),
   status: z
     .enum(['healthy', 'unhealthy', 'disabled', 'unknown'])
     .catch('unknown'),
@@ -41,6 +42,8 @@ const channel = z.object({
 const response = z.object({
   success: z.literal(true),
   days: z.number().optional(),
+  monitored_groups: z.array(z.string()).nullish().catch(null),
+  available_groups: z.array(z.string()).nullish().catch(null),
   data: z.array(channel),
 })
 
@@ -230,7 +233,7 @@ export function ChannelStatusPage() {
       const result = await api.get(`/api/status/channels?days=${days}`, {
         signal,
       })
-      return response.parse(requireServerSuccess(result.data)).data
+      return response.parse(requireServerSuccess(result.data))
     },
   })
 
@@ -250,10 +253,45 @@ export function ChannelStatusPage() {
     void query.refetch()
   }
 
+  const channels = query.data?.data ?? []
+  const monitoredGroups = query.data?.monitored_groups ?? []
+  const monitoredSet = new Set(monitoredGroups)
+  const ungrouped = t('Ungrouped')
+  const sections = new Map<string, typeof channels>()
+  for (const item of channels) {
+    let groups = item.groups?.length ? item.groups : [ungrouped]
+    if (monitoredSet.size > 0) {
+      groups = groups.filter((group) => monitoredSet.has(group))
+    }
+    for (const group of groups) {
+      const list = sections.get(group)
+      if (list) {
+        list.push(item)
+      } else {
+        sections.set(group, [item])
+      }
+    }
+  }
+
   return (
       <section className='min-h-full px-3 py-5 sm:px-5'>
         <header className='mb-4'>
           <h1 className='sr-only'>{t('Channel status')}</h1>
+          {monitoredGroups.length > 0 && (
+            <div className='mb-2 flex flex-wrap items-center gap-1.5 text-xs'>
+              <span className='text-muted-foreground'>
+                {t('Monitored groups')}:
+              </span>
+              {monitoredGroups.map((group) => (
+                <span
+                  key={group}
+                  className='bg-muted text-foreground rounded-full px-2 py-0.5 font-medium'
+                >
+                  {group}
+                </span>
+              ))}
+            </div>
+          )}
           <div className='flex flex-wrap items-center justify-end gap-1.5'>
             <div className='bg-muted inline-flex rounded-full p-1'>
               {DAY_OPTIONS.map((option) => (
@@ -314,10 +352,26 @@ export function ChannelStatusPage() {
           />
         )}
         {query.isSuccess &&
-          (query.data.length ? (
-            <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'>
-              {query.data.map((item) => (
-                <ChannelStatusCard key={item.id} channel={item} days={days} />
+          (channels.length ? (
+            <div className='space-y-6'>
+              {[...sections.entries()].map(([group, items]) => (
+                <section key={group} className='space-y-3'>
+                  <h2 className='flex items-center gap-2 text-sm font-semibold'>
+                    {group}
+                    <span className='bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-xs font-medium tabular-nums'>
+                      {items.length}
+                    </span>
+                  </h2>
+                  <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'>
+                    {items.map((item) => (
+                      <ChannelStatusCard
+                        key={item.id}
+                        channel={item}
+                        days={days}
+                      />
+                    ))}
+                  </div>
+                </section>
               ))}
             </div>
           ) : (

@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -125,7 +126,7 @@ func TestBatchSetChannelTagDatabaseMatrix(t *testing.T) {
 
 func TestPublicChannelStatusDatabaseMatrix(t *testing.T) {
 	runChannelDatabaseMatrix(t, "public_status_test_", func(t *testing.T, db *gorm.DB) {
-		channels := []Channel{{Name: "A", Models: "first,second", Status: common.ChannelStatusEnabled}, {Name: "B", Status: common.ChannelStatusAutoDisabled}, {Name: "C", Status: common.ChannelStatusEnabled}, {Name: "D", Status: common.ChannelStatusManuallyDisabled}}
+		channels := []Channel{{Name: "A", Models: "first,second", Group: "default, vip", Status: common.ChannelStatusEnabled}, {Name: "B", Status: common.ChannelStatusAutoDisabled}, {Name: "C", Group: "main", Status: common.ChannelStatusEnabled}, {Name: "D", Status: common.ChannelStatusManuallyDisabled}}
 		require.NoError(t, db.Create(&channels).Error)
 		t.Cleanup(func() { assert.NoError(t, db.Migrator().DropTable(&ChannelTestSample{})) })
 		require.NoError(t, db.AutoMigrate(&ChannelTestSample{}))
@@ -152,11 +153,35 @@ func TestPublicChannelStatusDatabaseMatrix(t *testing.T) {
 		assert.EqualValues(t, 2, data[0].History[0].LatencyMs)
 		assert.False(t, data[0].History[59].Succeeded)
 		assert.EqualValues(t, 61, data[0].History[59].LatencyMs)
+		assert.Equal(t, []string{"default", "vip"}, data[0].Groups)
 		assert.Equal(t, "C", data[1].Name)
+		assert.Equal(t, []string{"main"}, data[1].Groups)
 		assert.Equal(t, "unknown", data[1].Status)
 		assert.Equal(t, []PublicChannelStatusSample{}, data[1].History)
 		assert.Nil(t, data[1].Availability)
 		assert.Nil(t, data[1].LatencyMs)
+		groups, err := AvailableChannelGroups(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, []string{"default", "main", "vip"}, groups)
+		monitorSetting := operation_setting.GetMonitorSetting()
+		previousGroups := monitorSetting.MonitoredGroups
+		t.Cleanup(func() { monitorSetting.MonitoredGroups = previousGroups })
+		monitorSetting.MonitoredGroups = []string{"vip"}
+		data, err = PublicChannelStatuses(t.Context(), now, 7)
+		require.NoError(t, err)
+		require.Len(t, data, 1)
+		assert.Equal(t, "A", data[0].Name)
+		assert.EqualValues(t, 61, data[0].History[len(data[0].History)-1].LatencyMs)
+		monitorSetting.MonitoredGroups = []string{"main"}
+		data, err = PublicChannelStatuses(t.Context(), now, 7)
+		require.NoError(t, err)
+		require.Len(t, data, 1)
+		assert.Equal(t, "C", data[0].Name)
+		monitorSetting.MonitoredGroups = []string{"missing"}
+		data, err = PublicChannelStatuses(t.Context(), now, 7)
+		require.NoError(t, err)
+		assert.Empty(t, data)
+		monitorSetting.MonitoredGroups = previousGroups
 		RecordChannelTest(channels[0].Id, true, 12)
 		data, err = PublicChannelStatuses(t.Context(), time.Now(), 30)
 		require.NoError(t, err)

@@ -157,6 +157,102 @@ it('requests the selected window and offers auto refresh controls', async () => 
   )
 })
 
+it('groups channels by group and lists multi-group channels under each group', async () => {
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: {
+      success: true,
+      days: 7,
+      data: [
+        {
+          id: 1,
+          name: 'East',
+          type: 1,
+          model: 'model-a',
+          groups: ['default', 'vip'],
+          status: 'healthy',
+          latency_ms: 10,
+          availability: 100,
+          history: [],
+        },
+        {
+          id: 2,
+          name: 'West',
+          type: 1,
+          model: 'model-b',
+          groups: ['vip'],
+          status: 'healthy',
+          latency_ms: 10,
+          availability: 100,
+          history: [],
+        },
+        {
+          id: 3,
+          name: 'Plain',
+          type: 1,
+          model: 'model-c',
+          groups: [],
+          status: 'unknown',
+          latency_ms: null,
+          availability: null,
+          history: [],
+        },
+      ],
+    },
+  })
+  renderPage()
+  expect(
+    await screen.findByRole('heading', { name: /default\s*1/ })
+  ).toBeVisible()
+  expect(screen.getByRole('heading', { name: /vip\s*2/ })).toBeVisible()
+  expect(screen.getByRole('heading', { name: /Ungrouped\s*1/ })).toBeVisible()
+  expect(screen.getAllByText('East')).toHaveLength(2)
+  expect(screen.getByText('Plain')).toBeVisible()
+})
+
+it('shows only monitored group sections when a group filter is configured', async () => {
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: {
+      success: true,
+      days: 7,
+      monitored_groups: ['vip'],
+      available_groups: ['default', 'vip'],
+      data: [
+        {
+          id: 1,
+          name: 'East',
+          type: 1,
+          model: 'model-a',
+          groups: ['default', 'vip'],
+          status: 'healthy',
+          latency_ms: 10,
+          availability: 100,
+          history: [],
+        },
+        {
+          id: 2,
+          name: 'West',
+          type: 1,
+          model: 'model-b',
+          groups: ['vip'],
+          status: 'healthy',
+          latency_ms: 10,
+          availability: 100,
+          history: [],
+        },
+      ],
+    },
+  })
+  renderPage()
+  expect(
+    await screen.findByRole('heading', { name: /vip\s*2/ })
+  ).toBeVisible()
+  expect(
+    screen.queryByRole('heading', { name: /default/ })
+  ).not.toBeInTheDocument()
+  expect(screen.getAllByText('East')).toHaveLength(1)
+  expect(screen.getByText('Monitored groups:')).toBeVisible()
+})
+
 it('allows retry after a failed request and distinguishes an empty list', async () => {
   vi.spyOn(api, 'get')
     .mockResolvedValueOnce({ data: { success: false } })

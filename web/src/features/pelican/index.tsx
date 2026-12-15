@@ -223,10 +223,11 @@ function ModelPlate(props: {
   const selected =
     props.model.results.find((result) => result.id === selectedId) ??
     latestResult(props.model)
-  // The card keeps one line for the model and one line for every test fact.
+  // The card shows only the model name; channel identity stays hidden and
+  // the test facts keep one line.
   const testedAt = formatDateTime(selected?.created_at ?? 0, locale)
   const duration = formatDuration(selected?.duration_ms ?? 0)
-  const meta = `${props.channel.name} · #${props.channel.id} · ${testedAt} · ${duration}`
+  const meta = `${testedAt} · ${duration}`
   const artworkAlt = t('Animated SVG artwork for {{model}} in {{channel}}', {
     model: props.model.name,
     channel: props.channel.name,
@@ -318,16 +319,6 @@ function ModelPlate(props: {
           className='text-muted-foreground flex min-w-0 items-center gap-1 text-[11px] whitespace-nowrap'
           title={meta}
         >
-          <span className='min-w-0 truncate' title={props.channel.name}>
-            {props.channel.name}
-          </span>
-          <span aria-hidden className='shrink-0'>
-            ·
-          </span>
-          <span className='shrink-0 font-mono'>#{props.channel.id}</span>
-          <span aria-hidden className='shrink-0'>
-            ·
-          </span>
           <span className='shrink-0'>{testedAt}</span>
           <span aria-hidden className='shrink-0'>
             ·
