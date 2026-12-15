@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { createElement } from 'react'
 import { expect, it, vi } from 'vitest'
 
+import { SidebarInset } from '@/components/ui/sidebar'
 import { api } from '@/lib/api'
 import { Route as ConsoleRoute } from '@/routes/_authenticated/dashboard/channel-status'
 import { Route as PublicRoute } from '@/routes/channel-status'
@@ -22,15 +23,16 @@ it.each([
     })
     const Page = route.options.component
     if (!Page) throw new Error('Missing channel status page')
+    const page = createElement(Page)
     render(
       createElement(
         QueryClientProvider,
         { client: new QueryClient() },
-        createElement(Page)
+        hasPublicHeader ? page : createElement(SidebarInset, null, page)
       )
     )
-    expect(await screen.findByText('No channels found')).toBeVisible()
-    expect(screen.getByRole('main')).toBeVisible()
+    const main = screen.getByRole('main')
+    expect(await within(main).findByText('No channels found')).toBeVisible()
     expect(Boolean(screen.queryByRole('navigation', { name: 'Public' }))).toBe(
       hasPublicHeader
     )
