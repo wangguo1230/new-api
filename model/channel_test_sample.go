@@ -85,12 +85,6 @@ func splitChannelGroups(group string) []string {
 	return groups
 }
 
-// MonitoredChannelGroups returns the configured groups shown on the status page.
-// An empty list means all groups are monitored.
-func MonitoredChannelGroups() []string {
-	return operation_setting.NormalizeMonitoredGroups(operation_setting.GetMonitorSetting().MonitoredGroups)
-}
-
 // AvailableChannelGroups lists every group used by enabled channels.
 func AvailableChannelGroups(ctx context.Context) ([]string, error) {
 	var channels []Channel
@@ -121,7 +115,7 @@ func PublicChannelStatuses(ctx context.Context, now time.Time, days int) ([]Publ
 	if err := db.Select("id", "name", "type", "models", "group").Where("status = ?", common.ChannelStatusEnabled).Order("id").Find(&channels).Error; err != nil {
 		return nil, err
 	}
-	monitored := MonitoredChannelGroups()
+	monitored := operation_setting.MonitoredChannelGroups()
 	monitoredSet := make(map[string]struct{}, len(monitored))
 	for _, group := range monitored {
 		monitoredSet[group] = struct{}{}

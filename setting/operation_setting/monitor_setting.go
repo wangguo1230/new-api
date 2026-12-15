@@ -1,12 +1,12 @@
 package operation_setting
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting/config"
 )
 
@@ -63,8 +63,14 @@ func GetMonitorSetting() *MonitorSetting {
 		monitorSetting.ChannelTestMode = ChannelTestModeScheduledAll
 	}
 	monitorSetting.ChannelTestConcurrency = NormalizeChannelTestConcurrency(monitorSetting.ChannelTestConcurrency)
-	monitorSetting.MonitoredGroups = NormalizeMonitoredGroups(monitorSetting.MonitoredGroups)
 	return &monitorSetting
+}
+
+// MonitoredChannelGroups reads the status page filter without changing global settings.
+func MonitoredChannelGroups() []string {
+	common.OptionMapRWMutex.RLock()
+	defer common.OptionMapRWMutex.RUnlock()
+	return NormalizeMonitoredGroups(monitorSetting.MonitoredGroups)
 }
 
 // NormalizeMonitoredGroups trims names, drops blanks and removes duplicates while keeping order.
@@ -88,7 +94,7 @@ func NormalizeMonitoredGroups(groups []string) []string {
 // ParseMonitoredGroups validates a JSON string array option value.
 func ParseMonitoredGroups(value string) ([]string, error) {
 	var groups []string
-	if err := json.Unmarshal([]byte(value), &groups); err != nil {
+	if err := common.UnmarshalJsonStr(value, &groups); err != nil {
 		return nil, fmt.Errorf("monitored groups must be a JSON array of strings")
 	}
 	return NormalizeMonitoredGroups(groups), nil

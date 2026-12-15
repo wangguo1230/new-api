@@ -905,7 +905,7 @@ func GetPublicChannelStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success":          true,
 		"days":             days,
-		"monitored_groups": model.MonitoredChannelGroups(),
+		"monitored_groups": operation_setting.MonitoredChannelGroups(),
 		"available_groups": availableGroups,
 		"data":             data,
 	})
