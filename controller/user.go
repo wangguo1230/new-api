@@ -50,9 +50,18 @@ func GetPasswordEncryptionKey(c *gin.Context) {
 	})
 }
 
-func Login(c *gin.Context) {
-	if !common.PasswordLoginEnabled {
+func requirePasswordLogin(c *gin.Context) bool {
+	common.OptionMapRWMutex.RLock()
+	enabled := common.PasswordLoginEnabled
+	common.OptionMapRWMutex.RUnlock()
+	if !enabled {
 		common.ApiErrorT(c, "Password login has been disabled by administrator")
+	}
+	return enabled
+}
+
+func Login(c *gin.Context) {
+	if !requirePasswordLogin(c) {
 		return
 	}
 	var loginRequest LoginRequest
@@ -214,18 +223,28 @@ func writeLoginResponse(c *gin.Context, user *model.User, bundle *service.AuthBu
 	})
 }
 
-func Register(c *gin.Context) {
+// Read the registration and email requirements together so a settings change
+// cannot make a single request skip verification and still bind an email.
+func passwordRegistrationPolicy() (requireEmail bool, err error) {
+	common.OptionMapRWMutex.RLock()
+	defer common.OptionMapRWMutex.RUnlock()
 	if !common.RegisterEnabled {
-		common.ApiErrorT(c, "New user registration has been disabled by administrator")
-		return
+		return false, common.NewMessage("New user registration has been disabled by administrator")
 	}
 	if !common.PasswordRegisterEnabled {
-		common.ApiErrorT(c, "Password registration has been disabled by administrator, please use third-party account verification")
+		return false, common.NewMessage("Password registration has been disabled by administrator, please use third-party account verification")
+	}
+	return common.EmailVerificationEnabled, nil
+}
+
+func Register(c *gin.Context) {
+	requireEmail, err := passwordRegistrationPolicy()
+	if err != nil {
+		common.ApiError(c, err)
 		return
 	}
 	var user model.User
-	err := common.DecodeJson(c.Request.Body, &user)
-	if err != nil {
+	if err := common.DecodeJson(c.Request.Body, &user); err != nil {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
@@ -239,7 +258,8 @@ func Register(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid input {{error}}", map[string]any{"error": err.Error()})
 		return
 	}
-	if common.EmailVerificationEnabled {
+	verifiedEmail := ""
+	if requireEmail {
 		if user.Email == "" || user.VerificationCode == "" {
 			common.ApiErrorT(c, "Email verification is enabled, please enter email address and verification code")
 			return
@@ -256,12 +276,9 @@ func Register(c *gin.Context) {
 			common.ApiErrorT(c, "Database error, please contact the administrator")
 			return
 		}
+		verifiedEmail = user.Email
 	}
-	emailForExistCheck := ""
-	if common.EmailVerificationEnabled {
-		emailForExistCheck = user.Email
-	}
-	exist, err := model.CheckUserExistOrDeleted(user.Username, emailForExistCheck)
+	exist, err := model.CheckUserExistOrDeleted(user.Username, verifiedEmail)
 	if err != nil {
 		common.ApiErrorT(c, "Database error, please contact the administrator")
 		common.SysLog(common.LogText("CheckUserExistOrDeleted error: %v", err))
@@ -271,17 +288,20 @@ func Register(c *gin.Context) {
 		common.ApiErrorT(c, "Username already exists or has been deleted")
 		return
 	}
+	// Allow correcting a taken username, then claim the code atomically before insertion.
+	if requireEmail && !common.ConsumeCodeWithKey(verifiedEmail, user.VerificationCode, common.EmailVerificationPurpose) {
+		common.ApiErrorT(c, "Verification code is incorrect or has expired")
+		return
+	}
 	affCode := user.AffCode // this code is the inviter's code, not the user's own code
 	inviterId, _ := model.GetUserIdByAffCode(affCode)
 	cleanUser := model.User{
 		Username:    user.Username,
 		Password:    user.Password,
+		Email:       verifiedEmail,
 		DisplayName: user.Username,
 		InviterId:   inviterId,
 		Role:        common.RoleCommonUser, // 明确设置角色为普通用户
-	}
-	if common.EmailVerificationEnabled {
-		cleanUser.Email = user.Email
 	}
 	if err := cleanUser.Insert(inviterId); err != nil {
 		if errors.Is(err, model.ErrEmailAlreadyTaken) {
@@ -1329,6 +1349,8 @@ type UpdateUserSettingRequest struct {
 	GotifyUrl                        string  `json:"gotify_url,omitempty"`
 	GotifyToken                      string  `json:"gotify_token,omitempty"`
 	GotifyPriority                   int     `json:"gotify_priority,omitempty"`
+	TelegramBotToken                 string  `json:"telegram_bot_token,omitempty"`
+	TelegramChatId                   string  `json:"telegram_chat_id,omitempty"`
 	UpstreamModelUpdateNotifyEnabled *bool   `json:"upstream_model_update_notify_enabled,omitempty"`
 	ChannelNotifyEnabled             *bool   `json:"channel_notify_enabled,omitempty"`
 	AcceptUnsetModelRatioModel       bool    `json:"accept_unset_model_ratio_model"`
@@ -1343,7 +1365,7 @@ func UpdateUserSetting(c *gin.Context) {
 	}
 
 	// 验证预警类型
-	if req.QuotaWarningType != dto.NotifyTypeEmail && req.QuotaWarningType != dto.NotifyTypeWebhook && req.QuotaWarningType != dto.NotifyTypeBark && req.QuotaWarningType != dto.NotifyTypeGotify {
+	if req.QuotaWarningType != dto.NotifyTypeEmail && req.QuotaWarningType != dto.NotifyTypeWebhook && req.QuotaWarningType != dto.NotifyTypeBark && req.QuotaWarningType != dto.NotifyTypeGotify && req.QuotaWarningType != dto.NotifyTypeTelegram {
 		common.ApiErrorT(c, "Invalid warning type")
 		return
 	}
@@ -1416,6 +1438,25 @@ func UpdateUserSetting(c *gin.Context) {
 		}
 	}
 
+	// 如果是Telegram类型，验证Bot Token和Chat ID
+	if req.QuotaWarningType == dto.NotifyTypeTelegram {
+		req.TelegramBotToken = strings.TrimSpace(req.TelegramBotToken)
+		req.TelegramChatId = strings.TrimSpace(req.TelegramChatId)
+		if req.TelegramBotToken == "" || req.TelegramChatId == "" {
+			common.ApiErrorT(c, "Telegram bot token and chat ID cannot be empty")
+			return
+		}
+		botId, secret, ok := strings.Cut(req.TelegramBotToken, ":")
+		if !ok || botId == "" || secret == "" || strings.ContainsAny(req.TelegramBotToken, " \t\r\n/?#") {
+			common.ApiErrorT(c, "Invalid Telegram bot token")
+			return
+		}
+		if strings.ContainsAny(req.TelegramChatId, " \t\r\n") {
+			common.ApiErrorT(c, "Invalid Telegram chat ID")
+			return
+		}
+	}
+
 	userId := c.GetInt("id")
 	user, err := model.GetUserById(userId, true)
 	if err != nil {
@@ -1446,6 +1487,7 @@ func UpdateUserSetting(c *gin.Context) {
 	settings.NotificationEmail = ""
 	settings.BarkUrl = ""
 	settings.GotifyUrl, settings.GotifyToken, settings.GotifyPriority = "", "", 0
+	settings.TelegramBotToken, settings.TelegramChatId = "", ""
 	switch req.QuotaWarningType {
 	case dto.NotifyTypeWebhook:
 		settings.WebhookUrl = req.WebhookUrl
@@ -1463,6 +1505,9 @@ func UpdateUserSetting(c *gin.Context) {
 		} else {
 			settings.GotifyPriority = req.GotifyPriority
 		}
+	case dto.NotifyTypeTelegram:
+		settings.TelegramBotToken = req.TelegramBotToken
+		settings.TelegramChatId = req.TelegramChatId
 	}
 
 	// 更新用户设置

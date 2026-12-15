@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -21,7 +22,8 @@ import (
 	"gorm.io/gorm/schema"
 )
 
-func TestBatchSetChannelTagDatabaseMatrix(t *testing.T) {
+func runChannelDatabaseMatrix(t *testing.T, prefix string, run func(*testing.T, *gorm.DB)) {
+	t.Helper()
 	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
 		t.Run(dialect, func(t *testing.T) {
 			var driver gorm.Dialector
@@ -41,7 +43,7 @@ func TestBatchSetChannelTagDatabaseMatrix(t *testing.T) {
 				}
 				driver = postgres.Open(dsn)
 			}
-			db, err := gorm.Open(driver, &gorm.Config{NamingStrategy: schema.NamingStrategy{TablePrefix: "channel_tag_test_"}})
+			db, err := gorm.Open(driver, &gorm.Config{NamingStrategy: schema.NamingStrategy{TablePrefix: prefix}})
 			require.NoError(t, err)
 			sqlDB, err := db.DB()
 			require.NoError(t, err)
@@ -66,53 +68,100 @@ func TestBatchSetChannelTagDatabaseMatrix(t *testing.T) {
 			require.NoError(t, db.Raw(versionQuery).Scan(&version).Error)
 			t.Logf("database version: %s", version)
 
-			oldTag, newTag := "old-tag", "new-tag"
-			priority, weight := int64(7), uint(23)
-			channels := []Channel{
-				{Name: "enabled", Status: common.ChannelStatusEnabled},
-				{Name: "disabled", Status: common.ChannelStatusAutoDisabled},
-				{Name: "unselected", Status: common.ChannelStatusEnabled},
-			}
-			for i := range channels {
-				channel := &channels[i]
-				channel.Models, channel.Group = "model-a,model-b", "default,second"
-				channel.Tag, channel.Priority, channel.Weight = &oldTag, &priority, &weight
-				require.NoError(t, db.Create(channel).Error)
-				require.NoError(t, channel.AddAbilities(db))
-			}
-			ids := []int{channels[0].Id, channels[1].Id}
-			for _, tc := range []struct {
-				name string
-				tag  *string
-			}{
-				{name: "set", tag: &newTag},
-				{name: "clear", tag: nil},
-			} {
-				t.Run(tc.name, func(t *testing.T) {
-					require.NoError(t, BatchSetChannelTag(ids, tc.tag))
-					for i, channel := range channels {
-						wantTag := tc.tag
-						if i == 2 {
-							wantTag = &oldTag
-						}
-						var stored Channel
-						require.NoError(t, db.First(&stored, channel.Id).Error)
-						assert.Equal(t, wantTag, stored.Tag, channel.Name)
-						assert.Equal(t, channel.Status, stored.Status, channel.Name)
-						var abilities []Ability
-						require.NoError(t, db.Where("channel_id = ?", channel.Id).Find(&abilities).Error)
-						require.Len(t, abilities, 4)
-						for _, ability := range abilities {
-							assert.Equal(t, wantTag, ability.Tag, channel.Name)
-							assert.Equal(t, channel.Status == common.ChannelStatusEnabled, ability.Enabled, channel.Name)
-							assert.Equal(t, channel.Priority, ability.Priority, channel.Name)
-							assert.Equal(t, weight, ability.Weight, channel.Name)
-						}
-					}
-				})
-			}
+			run(t, db)
 		})
 	}
+}
+
+func TestBatchSetChannelTagDatabaseMatrix(t *testing.T) {
+	runChannelDatabaseMatrix(t, "channel_tag_test_", func(t *testing.T, db *gorm.DB) {
+		oldTag, newTag := "old-tag", "new-tag"
+		priority, weight := int64(7), uint(23)
+		channels := []Channel{
+			{Name: "enabled", Status: common.ChannelStatusEnabled},
+			{Name: "disabled", Status: common.ChannelStatusAutoDisabled},
+			{Name: "unselected", Status: common.ChannelStatusEnabled},
+		}
+		for i := range channels {
+			channel := &channels[i]
+			channel.Models, channel.Group = "model-a,model-b", "default,second"
+			channel.Tag, channel.Priority, channel.Weight = &oldTag, &priority, &weight
+			require.NoError(t, db.Create(channel).Error)
+			require.NoError(t, channel.AddAbilities(db))
+		}
+		ids := []int{channels[0].Id, channels[1].Id}
+		for _, tc := range []struct {
+			name string
+			tag  *string
+		}{
+			{name: "set", tag: &newTag},
+			{name: "clear", tag: nil},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				require.NoError(t, BatchSetChannelTag(ids, tc.tag))
+				for i, channel := range channels {
+					wantTag := tc.tag
+					if i == 2 {
+						wantTag = &oldTag
+					}
+					var stored Channel
+					require.NoError(t, db.First(&stored, channel.Id).Error)
+					assert.Equal(t, wantTag, stored.Tag, channel.Name)
+					assert.Equal(t, channel.Status, stored.Status, channel.Name)
+					var abilities []Ability
+					require.NoError(t, db.Where("channel_id = ?", channel.Id).Find(&abilities).Error)
+					require.Len(t, abilities, 4)
+					for _, ability := range abilities {
+						assert.Equal(t, wantTag, ability.Tag, channel.Name)
+						assert.Equal(t, channel.Status == common.ChannelStatusEnabled, ability.Enabled, channel.Name)
+						assert.Equal(t, channel.Priority, ability.Priority, channel.Name)
+						assert.Equal(t, weight, ability.Weight, channel.Name)
+					}
+				}
+			})
+		}
+	})
+}
+
+func TestPublicChannelStatusDatabaseMatrix(t *testing.T) {
+	runChannelDatabaseMatrix(t, "public_status_test_", func(t *testing.T, db *gorm.DB) {
+		channels := []Channel{{Name: "A", Models: "first,second", Status: common.ChannelStatusEnabled}, {Name: "B", Status: common.ChannelStatusAutoDisabled}, {Name: "C", Status: common.ChannelStatusEnabled}, {Name: "D", Status: common.ChannelStatusManuallyDisabled}}
+		require.NoError(t, db.Create(&channels).Error)
+		t.Cleanup(func() { assert.NoError(t, db.Migrator().DropTable(&ChannelTestSample{})) })
+		require.NoError(t, db.AutoMigrate(&ChannelTestSample{}))
+		now := time.Now()
+		for i := range 62 {
+			stamp := now.Unix() - 100 + int64(i)
+			if i == 0 {
+				stamp = now.Add(-channelStatusWindow).Unix() - 1
+			}
+			require.NoError(t, db.Create(&ChannelTestSample{ChannelID: channels[0].Id, TestedAt: stamp, Succeeded: i != 61, LatencyMs: int64(i)}).Error)
+		}
+		require.NoError(t, db.AutoMigrate(&ChannelTestSample{}))
+		data, err := PublicChannelStatuses(t.Context(), now, 7)
+		require.NoError(t, err)
+		require.Len(t, data, 2)
+		assert.Equal(t, "unhealthy", data[0].Status)
+		assert.Equal(t, "first", data[0].Model)
+		require.NotNil(t, data[0].Availability)
+		assert.InDelta(t, 6000.0/61, *data[0].Availability, 1e-9)
+		require.NotNil(t, data[0].LatencyMs)
+		assert.EqualValues(t, 61, *data[0].LatencyMs)
+		require.Len(t, data[0].History, 60)
+		assert.True(t, data[0].History[0].Succeeded)
+		assert.EqualValues(t, 2, data[0].History[0].LatencyMs)
+		assert.False(t, data[0].History[59].Succeeded)
+		assert.EqualValues(t, 61, data[0].History[59].LatencyMs)
+		assert.Equal(t, "C", data[1].Name)
+		assert.Equal(t, "unknown", data[1].Status)
+		assert.Equal(t, []PublicChannelStatusSample{}, data[1].History)
+		assert.Nil(t, data[1].Availability)
+		assert.Nil(t, data[1].LatencyMs)
+		RecordChannelTest(channels[0].Id, true, 12)
+		data, err = PublicChannelStatuses(t.Context(), time.Now(), 30)
+		require.NoError(t, err)
+		assert.Equal(t, "healthy", data[0].Status)
+	})
 }
 
 // channelsRevision is the id of the newest channels sync task, 0 without one.

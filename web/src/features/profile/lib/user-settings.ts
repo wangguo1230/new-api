@@ -51,6 +51,8 @@ export function normalizeUserSettings(
     gotify_url: parsed.gotify_url ?? '',
     gotify_token: parsed.gotify_token ?? '',
     gotify_priority: parsed.gotify_priority ?? 5,
+    telegram_bot_token: parsed.telegram_bot_token ?? '',
+    telegram_chat_id: parsed.telegram_chat_id ?? '',
     accept_unset_model_ratio_model:
       parsed.accept_unset_model_ratio_model || false,
     record_ip_log: parsed.record_ip_log || false,

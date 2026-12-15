@@ -18,7 +18,9 @@ import (
 // as one task row. Call this before service.StartSystemTaskRunner.
 func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(channelTestHandler{})
+	service.RegisterSystemTaskHandler(pelicanTestHandler{})
 	service.RegisterSystemTaskHandler(channelBalanceHandler{})
+	service.RegisterSystemTaskHandler(channelReconcileHandler{})
 	service.RegisterSystemTaskHandler(modelUpdateHandler{})
 	service.RegisterSystemTaskHandler(midjourneyPollHandler{})
 	service.RegisterSystemTaskHandler(asyncTaskPollHandler{})
@@ -45,6 +47,29 @@ func (systemTaskCleanupHandler) Run(ctx context.Context, task *model.SystemTask,
 		status = model.SystemTaskStatusFailed
 	}
 	finishSystemTaskHandler(task, runnerID, status, map[string]int64{"deleted_count": deleted}, err)
+}
+
+// pelicanTestHandler runs the pelican artwork test for user groups whose
+// schedule is on and whose own period has elapsed. The per-type system task lock
+// keeps one run at a time across nodes; each group also has a process lock so a
+// manual trigger and this pass never test the same group at once.
+type pelicanTestHandler struct{}
+
+func (pelicanTestHandler) Type() string { return model.SystemTaskTypePelicanTest }
+
+func (pelicanTestHandler) Enabled() bool { return model.HasPelicanEnabledGroups() }
+
+func (pelicanTestHandler) Interval() time.Duration { return time.Minute }
+
+func (pelicanTestHandler) NewPayload() any { return nil }
+
+func (pelicanTestHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	summary, err := runPelicanDueGroups(ctx, service.NewSystemTaskProgressReporter(task, runnerID))
+	if err != nil {
+		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, summary, err)
+		return
+	}
+	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, summary, nil)
 }
 
 // channelTestHandler runs the scheduled "test all channels" job. Enablement and
@@ -116,6 +141,46 @@ func (channelBalanceHandler) Run(ctx context.Context, task *model.SystemTask, ru
 		return
 	}
 	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, summary, nil)
+}
+
+// channelReconcileHandler captures upstream usage snapshots for the channel
+// reconciliation view and then prunes snapshots past the retention window.
+type channelReconcileHandler struct{}
+
+func (channelReconcileHandler) Type() string { return model.SystemTaskTypeChannelReconcile }
+
+func (channelReconcileHandler) Enabled() bool { return true }
+
+func (channelReconcileHandler) Interval() time.Duration {
+	// The base cadence runs during the day; around midnight it tightens so the
+	// counter reading still lands within reconcileDayBoundaryTolerance.
+	return service.ChannelReconcileCurrentInterval()
+}
+
+func (channelReconcileHandler) NewPayload() any { return nil }
+
+func (channelReconcileHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	result, err := service.CaptureChannelReconcileSnapshots(ctx)
+	if err == nil {
+		if _, cleanupErr := service.CleanupChannelReconcileSnapshots(400); cleanupErr != nil {
+			common.SysLog(common.LogText("channel reconcile snapshot cleanup failed: %v", cleanupErr))
+		}
+		if _, ledgerErr := service.RefreshTodayChannelReconcileDaily(); ledgerErr != nil {
+			common.SysLog(common.LogText("channel reconcile daily ledger refresh failed: %v", ledgerErr))
+		}
+		// Close the books of the previous day once midnight passed, so a day
+		// is never left unfinalized when the ledger simply stopped refreshing.
+		if settled, settleErr := service.SettleYesterdayChannelReconcileDaily(); settleErr != nil {
+			common.SysLog(common.LogText("channel reconcile yesterday ledger settle failed: %v", settleErr))
+		} else if settled {
+			common.SysLog(common.LogText("channel reconcile yesterday ledger settled"))
+		}
+	}
+	status := model.SystemTaskStatusSucceeded
+	if err != nil {
+		status = model.SystemTaskStatusFailed
+	}
+	finishSystemTaskHandler(task, runnerID, status, result, err)
 }
 
 // modelUpdateHandler runs the scheduled upstream model update detection job.

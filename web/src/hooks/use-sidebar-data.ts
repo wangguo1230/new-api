@@ -18,17 +18,21 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import {
   Activity,
+  Bird,
   Box,
   ClipboardList,
   CreditCard,
   FileText,
   FlaskConical,
+  HeartPulse,
   Key,
   LayoutDashboard,
   ListTodo,
   MessageSquare,
+  Palette,
   PlugZap,
   Radio,
+  Scale,
   ServerCog,
   Settings,
   ShieldCheck,
@@ -85,6 +89,16 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             icon: LayoutDashboard,
           },
           {
+            title: t('Channel status'),
+            url: '/dashboard/channel-status',
+            icon: HeartPulse,
+          },
+          {
+            title: t('Pelican Test'),
+            url: '/pelican',
+            icon: Bird,
+          },
+          {
             title: t('API Keys'),
             url: '/keys',
             icon: Key,
@@ -137,6 +151,17 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Channels'),
             url: '/channels',
             icon: Radio,
+          },
+          {
+            title: t('Channel reconciliation'),
+            url: '/dashboard/reconciliation',
+            icon: Scale,
+            requiredRole: ROLE.ADMIN,
+          },
+          {
+            title: t('Pelican Test Settings'),
+            url: '/pelican-config',
+            icon: Palette,
           },
           {
             title: t('Models'),

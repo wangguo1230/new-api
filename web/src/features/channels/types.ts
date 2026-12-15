@@ -82,6 +82,7 @@ export const channelSchema = z.object({
   balance_detail: channelBalanceDetailSchema.nullish(),
   models: z.string().default(''),
   group: z.string().default('default'),
+  pelican_models: z.string().nullish(),
   used_quota: z.number().default(0),
   model_mapping: z.string().nullish(),
   status_code_mapping: z.string().nullish(),
@@ -124,6 +125,7 @@ export interface ChannelSettings {
   http_protocol?: 'auto' | 'http1' | string
   http2_connection_shards?: number
   tls_insecure_skip_verify?: boolean
+  no_charge_empty_failure?: boolean
 }
 
 export interface ChannelOtherSettings {
@@ -179,6 +181,7 @@ export type AdvancedCustomConverter =
   | 'openai_chat_completions_to_openai_responses'
   | 'openai_responses_to_openai_chat_completions'
   | 'openai_responses_to_gemini_generate_content'
+  | 'openai_responses_to_claude_messages'
   | 'gemini_generate_content_to_openai_chat_completions'
   | 'openai_chat_completions_to_gemini_generate_content'
   | 'claude_messages_to_openai_responses'
@@ -398,6 +401,7 @@ export interface ChannelFormData {
   openai_organization?: string
   models: string
   group: string
+  pelican_models?: string | null
   model_mapping?: string
   priority?: number
   weight?: number

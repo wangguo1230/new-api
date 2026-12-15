@@ -66,7 +66,12 @@ afterEach(() => {
   useAuthStore.getState().auth.reset()
 })
 
-function sidebarFor(admin?: object, user?: object, canConfigure = true) {
+function sidebarFor(
+  admin?: object,
+  user?: object,
+  canConfigure = true,
+  role: number = ROLE.USER
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -76,7 +81,7 @@ function sidebarFor(admin?: object, user?: object, canConfigure = true) {
   useAuthStore.getState().auth.setUser({
     id: 1,
     username: 'alice',
-    role: 1,
+    role,
     permissions: { sidebar_settings: canConfigure },
     sidebar_modules: user ? JSON.stringify(user) : '',
   })
@@ -93,6 +98,20 @@ function sidebarFor(admin?: object, user?: object, canConfigure = true) {
   )
   return result
 }
+
+it.each([ROLE.USER, ROLE.ADMIN])(
+  'role %i sees Channel status in the general sidebar with its own console URL',
+  (role) => {
+    const { result } = sidebarFor(undefined, undefined, true, role)
+    const items =
+      result.current.find((group) => group.id === 'general')?.items ?? []
+    expect(
+      items.filter((item) => checkIsActive('/dashboard/channel-status', item))
+    ).toMatchObject([
+      { title: 'Channel status', url: '/dashboard/channel-status' },
+    ])
+  }
+)
 
 describe('security sidebar visibility', () => {
   it('old configurations show Security & Access immediately after Profile and keep API Keys', () => {

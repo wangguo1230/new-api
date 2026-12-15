@@ -17,9 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Bell, Loader2, Mail, Server, Webhook } from 'lucide-react'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, type ComponentType } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+
+import { IconTelegram } from '@/assets/brand-icons/icon-telegram'
 
 import { PasswordInput } from '@/components/password-input'
 import { Button } from '@/components/ui/button'
@@ -46,11 +48,15 @@ import { NOTIFICATION_METHODS } from '../../constants'
 import { normalizeUserSettings } from '../../lib/user-settings'
 import type { UserProfile, NotifyType } from '../../types'
 
-const NOTIFICATION_ICONS: Record<NotifyType, typeof Mail> = {
+const NOTIFICATION_ICONS: Record<
+  NotifyType,
+  ComponentType<{ className?: string }>
+> = {
   email: Mail,
   webhook: Webhook,
   bark: Bell,
   gotify: Server,
+  telegram: IconTelegram,
 }
 
 // ============================================================================
@@ -155,7 +161,7 @@ export function NotificationTab({
               variant='outline'
               size='lg'
               spacing={2}
-              className='grid w-full grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3'
+              className='grid w-full grid-cols-2 gap-2 sm:grid-cols-5 sm:gap-3'
             >
               {NOTIFICATION_METHODS.map((method) => {
                 const Icon = NOTIFICATION_ICONS[method.value]
@@ -312,6 +318,52 @@ export function NotificationTab({
                   >
                     {t('Gotify Documentation')}
                   </a>
+                </p>
+              </div>
+            </>
+          )}
+
+          {/* Telegram Settings */}
+          {notifyType === 'telegram' && (
+            <>
+              <div className='space-y-1.5'>
+                <Label htmlFor='telegramBotToken'>
+                  {t('Telegram Bot Token')}
+                </Label>
+                <PasswordInput
+                  id='telegramBotToken'
+                  value={settings.telegram_bot_token}
+                  onChange={(e) =>
+                    updateField('telegram_bot_token', e.target.value)
+                  }
+                  placeholder='123456789:AAH...'
+                />
+                <p className='text-muted-foreground text-xs'>
+                  {t(
+                    'Create a bot with @BotFather and paste the bot token here'
+                  )}
+                </p>
+              </div>
+              <div className='space-y-1.5'>
+                <Label htmlFor='telegramChatId'>{t('Telegram Chat ID')}</Label>
+                <Input
+                  id='telegramChatId'
+                  className='h-9'
+                  value={settings.telegram_chat_id}
+                  onChange={(e) =>
+                    updateField('telegram_chat_id', e.target.value)
+                  }
+                  placeholder='123456789'
+                />
+                <p className='text-muted-foreground text-xs'>
+                  {t(
+                    'The chat ID that receives notifications, e.g. 123456789 or @channel_name'
+                  )}
+                </p>
+                <p className='text-muted-foreground text-xs'>
+                  {t(
+                    'Send /start to the bot first; for groups or channels, add the bot as an admin'
+                  )}
                 </p>
               </div>
             </>

@@ -214,6 +214,9 @@ export const channelFormSchema = z
     openai_organization: z.string().optional(),
     models: z.string().min(1, ERROR_MESSAGES.REQUIRED_MODELS),
     group: z.array(z.string()).min(1, ERROR_MESSAGES.REQUIRED_GROUP),
+    // Models this channel contributes to the scheduled Pelican test. Kept as
+    // a comma-separated string on the backend, like group.
+    pelican_models: z.array(z.string()).optional(),
     model_mapping: z
       .string()
       .optional()
@@ -271,6 +274,7 @@ export const channelFormSchema = z
     http_protocol: z.enum(['auto', 'http1']).optional(),
     http2_connection_shards: z.number().int().optional(),
     tls_insecure_skip_verify: z.boolean().optional(),
+    no_charge_empty_failure: z.boolean().optional(),
     pass_through_body_enabled: z.boolean().optional(),
     responses_websocket_enabled: z.boolean().optional(),
     system_prompt: z.string().optional(),
@@ -299,6 +303,9 @@ export const channelFormSchema = z
     upstream_model_update_ignored_models: z.string().optional(),
     // The bound plugin's channel settings (type 61, stored in settings JSON)
     plugin_config: z.record(z.string(), z.unknown()).optional(),
+    // Switches of the bound plugin's relay routes that differ from their
+    // defaults (type 61, stored in settings JSON)
+    plugin_routes: z.record(z.string(), z.boolean()).optional(),
     // Their values as typed, null until edited (not sent to backend)
     plugin_config_draft: z
       .record(z.string(), z.unknown())
@@ -449,6 +456,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   openai_organization: '',
   models: '',
   group: ['default'],
+  pelican_models: [],
   model_mapping: '',
   priority: 0,
   weight: 0,
@@ -474,6 +482,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   http_protocol: HTTP_PROTOCOL_AUTO,
   http2_connection_shards: 1,
   tls_insecure_skip_verify: false,
+  no_charge_empty_failure: false,
   pass_through_body_enabled: false,
   responses_websocket_enabled: false,
   system_prompt: '',
@@ -501,6 +510,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   upstream_model_update_ignored_models: '',
   advanced_custom: '',
   plugin_config: {},
+  plugin_routes: {},
   plugin_config_draft: null,
 }
 
@@ -525,6 +535,7 @@ export function transformChannelToFormDefaults(
     http_protocol: HTTP_PROTOCOL_AUTO as 'auto' | 'http1',
     http2_connection_shards: 1,
     tls_insecure_skip_verify: false,
+    no_charge_empty_failure: false,
     pass_through_body_enabled: false,
     responses_websocket_enabled: false,
     system_prompt: '',
@@ -552,6 +563,7 @@ export function transformChannelToFormDefaults(
         http_protocol: protocol,
         http2_connection_shards: protocol === HTTP_PROTOCOL_HTTP1 ? 1 : shards,
         tls_insecure_skip_verify: parsed.tls_insecure_skip_verify === true,
+        no_charge_empty_failure: parsed.no_charge_empty_failure === true,
         pass_through_body_enabled: parsed.pass_through_body_enabled || false,
         responses_websocket_enabled:
           parsed.responses_websocket_enabled === true,
@@ -586,6 +598,7 @@ export function transformChannelToFormDefaults(
   let upstreamModelUpdateIgnoredModels = ''
   let advancedCustom = ''
   let pluginConfig: Record<string, unknown> = {}
+  let pluginRoutes: Record<string, boolean> = {}
 
   if (channel.settings) {
     try {
@@ -622,6 +635,13 @@ export function transformChannelToFormDefaults(
       if (isJsonObjectValue(parsed.plugin_config)) {
         pluginConfig = parsed.plugin_config
       }
+      if (isJsonObjectValue(parsed.plugin_routes)) {
+        pluginRoutes = Object.fromEntries(
+          Object.entries(parsed.plugin_routes).filter(
+            (entry): entry is [string, boolean] => typeof entry[1] === 'boolean'
+          )
+        )
+      }
     } catch (error) {
       // eslint-disable-next-line no-console
       console.error('Failed to parse channel settings:', error)
@@ -636,6 +656,7 @@ export function transformChannelToFormDefaults(
     openai_organization: channel.openai_organization || '',
     models: channel.models || '',
     group: parseGroups(channel.group || 'default'),
+    pelican_models: parseGroups(channel.pelican_models || ''),
     model_mapping: channel.model_mapping || '',
     priority: channel.priority || 0,
     weight: channel.weight || 0,
@@ -678,6 +699,7 @@ export function transformChannelToFormDefaults(
     upstream_model_update_ignored_models: upstreamModelUpdateIgnoredModels,
     advanced_custom: advancedCustom,
     plugin_config: pluginConfig,
+    plugin_routes: pluginRoutes,
     plugin_config_draft: null,
   }
 }
@@ -726,6 +748,9 @@ export function buildSettingJSON(formData: ChannelFormValues): string {
   }
   if (formData.tls_insecure_skip_verify === true) {
     settingObj.tls_insecure_skip_verify = true
+  }
+  if (formData.no_charge_empty_failure === true) {
+    settingObj.no_charge_empty_failure = true
   }
 
   return JSON.stringify(settingObj)
@@ -896,6 +921,14 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
   } else {
     delete settingsObj.plugin_config
   }
+  if (
+    formData.type === CHANNEL_TYPE_TASK_PLUGIN &&
+    Object.keys(formData.plugin_routes ?? {}).length > 0
+  ) {
+    settingsObj.plugin_routes = formData.plugin_routes
+  } else {
+    delete settingsObj.plugin_routes
+  }
 
   return JSON.stringify(settingsObj)
 }
@@ -925,6 +958,7 @@ export function transformFormDataToCreatePayload(formData: ChannelFormValues): {
     openai_organization: formData.openai_organization || null,
     models: formData.models,
     group: formatGroups(formData.group),
+    pelican_models: formatGroups(formData.pelican_models || []),
     model_mapping: formData.model_mapping || null,
     priority: formData.priority || null,
     weight: formData.weight || null,
@@ -973,6 +1007,7 @@ export function transformFormDataToUpdatePayload(
     openai_organization: formData.openai_organization || null,
     models: formData.models,
     group: formatGroups(formData.group),
+    pelican_models: formatGroups(formData.pelican_models || []),
     model_mapping: formData.model_mapping || null,
     priority: formData.priority ?? 0,
     weight: formData.weight ?? 0,
@@ -1010,6 +1045,7 @@ export function transformFormDataToUpdatePayload(
   payload.status_code_mapping = formData.status_code_mapping || ''
   payload.param_override = formData.param_override || ''
   payload.header_override = formData.header_override || ''
+  payload.pelican_models = formatGroups(formData.pelican_models || [])
 
   return payload
 }

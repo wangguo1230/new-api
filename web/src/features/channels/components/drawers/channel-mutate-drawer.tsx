@@ -237,6 +237,7 @@ import {
   type ModelMappingDraftRequest,
 } from '../model-mapping-editor'
 import { ModelRedirectPanel } from '../model-redirect-panel'
+import { PluginChannelRoutes } from '../plugin-channel-routes'
 import { ResponsesWebSocketSetting } from '../responses-websocket-setting'
 import { UpstreamModelSelection } from '../upstream-model-selection'
 import {
@@ -340,6 +341,7 @@ const SENSITIVE_FORM_FIELDS = [
   'http_protocol',
   'http2_connection_shards',
   'tls_insecure_skip_verify',
+  'no_charge_empty_failure',
   'pass_through_body_enabled',
   'responses_websocket_enabled',
   'system_prompt',
@@ -357,6 +359,7 @@ const SENSITIVE_FORM_FIELDS = [
   'upstream_model_update_auto_sync_enabled',
   'upstream_model_update_ignored_models',
   'plugin_config',
+  'plugin_routes',
   'plugin_config_draft',
 ] satisfies (keyof ChannelFormValues)[]
 
@@ -909,6 +912,7 @@ export function ChannelMutateDrawer({
         // Settings belong to the plugin that declared them.
         if (previousKey !== plugin.key) {
           form.setValue('plugin_config', {}, { shouldDirty: true })
+          form.setValue('plugin_routes', {}, { shouldDirty: true })
           form.setValue('plugin_config_draft', null, { shouldDirty: true })
         }
         if (!plugin.responsesWebsocket) {
@@ -1447,6 +1451,13 @@ export function ChannelMutateDrawer({
   const handleModelsChange = useCallback(
     (selected: string[]) => {
       form.setValue('models', selected.join(','))
+      // Drop pelican test selections for models that are no longer on the
+      // channel, so a later re-add does not silently rejoin the test.
+      const currentPelican = form.getValues('pelican_models') ?? []
+      const kept = currentPelican.filter((model) => selected.includes(model))
+      if (kept.length !== currentPelican.length) {
+        form.setValue('pelican_models', kept, { shouldDirty: true })
+      }
     },
     [form]
   )
@@ -3726,6 +3737,45 @@ export function ChannelMutateDrawer({
               )}
             />
           </div>
+
+          <div className='border-border/60 mt-3 rounded-lg border p-4'>
+            <FormField
+              control={form.control}
+              name='pelican_models'
+              render={({ field }) => (
+                <FormItem className='space-y-3'>
+                  <div className='space-y-1'>
+                    <FormLabel>{t('Pelican test models')}</FormLabel>
+                    <FormDescription>
+                      {t(
+                        'Select which models of this channel take part in the scheduled Pelican artwork test. The schedule is managed on the Pelican Test Settings page.'
+                      )}
+                    </FormDescription>
+                  </div>
+                  <FormControl>
+                    {currentModelsArray.length === 0 ? (
+                      <p className='text-muted-foreground text-xs'>
+                        {t('Choose channel models first.')}
+                      </p>
+                    ) : (
+                      <MultiSelect
+                        options={currentModelsArray.map((model) => ({
+                          value: model,
+                          label: model,
+                        }))}
+                        selected={(field.value ?? []).filter((model) =>
+                          currentModelsArray.includes(model)
+                        )}
+                        onChange={field.onChange}
+                        placeholder={t('Select models for the Pelican test')}
+                      />
+                    )}
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          </div>
         </div>
       </ChannelModelsSection>
     </div>
@@ -5006,6 +5056,12 @@ export function ChannelMutateDrawer({
         }
         routing={
           <>
+            {boundTaskPlugin?.relayRoutes?.length ? (
+              <PluginChannelRoutes
+                routes={boundTaskPlugin.relayRoutes}
+                disabled={sensitiveLocked || isSubmitting}
+              />
+            ) : null}
             {redirectPanelActive ? redirectPanelNotice : modelMappingFields}
             {routingFields}
           </>

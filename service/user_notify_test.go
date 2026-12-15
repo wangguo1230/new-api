@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -188,4 +189,59 @@ func TestChannelNoticesFollowEachAdministratorsSwitch(t *testing.T) {
 			"channel_test 通道测试完成",
 		},
 	}, received)
+}
+
+// A Telegram notice goes through the user's bot to the configured chat, with
+// the template value filled in, and a Telegram error response becomes an error.
+func TestTelegramNotifySendsMessageToChat(t *testing.T) {
+	previousClient, previousBase := httpClient, telegramAPIBase
+	previousCache, previousRedis := common.MemoryCacheEnabled, common.RedisEnabled
+	previousNotifyLimit := constant.NotifyLimitCount
+	fetch := system_setting.GetFetchSetting()
+	previousFetch := *fetch
+	t.Cleanup(func() {
+		httpClient, telegramAPIBase = previousClient, previousBase
+		common.MemoryCacheEnabled, common.RedisEnabled = previousCache, previousRedis
+		constant.NotifyLimitCount = previousNotifyLimit
+		*fetch = previousFetch
+	})
+	common.MemoryCacheEnabled, common.RedisEnabled = false, false
+	constant.NotifyLimitCount = 100
+
+	var mutex sync.Mutex
+	ok, description := true, ""
+	var gotPath string
+	var gotForm url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		mutex.Lock()
+		gotPath, gotForm = r.URL.Path, r.Form
+		replyOK, replyDescription := ok, description
+		mutex.Unlock()
+		_, _ = fmt.Fprintf(w, `{"ok":%t,"description":%q}`, replyOK, replyDescription)
+	}))
+	t.Cleanup(server.Close)
+	httpClient, telegramAPIBase = server.Client(), server.URL
+	fetch.EnableSSRFProtection = false
+
+	setting := dto.UserSetting{
+		NotifyType:       dto.NotifyTypeTelegram,
+		TelegramBotToken: "123456:ABC-DEF",
+		TelegramChatId:   "-1001234567890",
+	}
+	notify := dto.NewNotify(dto.NotifyTypeQuotaExceed, "Low balance", "Balance is {{value}}", []any{"12"})
+	require.NoError(t, NotifyUser(7001, "", setting, notify))
+
+	mutex.Lock()
+	path, form := gotPath, gotForm
+	mutex.Unlock()
+	assert.Equal(t, "/bot123456:ABC-DEF/sendMessage", path)
+	assert.Equal(t, "-1001234567890", form.Get("chat_id"))
+	assert.Equal(t, "Low balance\n\nBalance is 12", form.Get("text"))
+
+	mutex.Lock()
+	ok, description = false, "chat not found"
+	mutex.Unlock()
+	err := NotifyUser(7001, "", setting, notify)
+	require.ErrorContains(t, err, "chat not found")
 }

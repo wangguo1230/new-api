@@ -60,6 +60,14 @@ type Channel struct {
 
 	OtherSettings string `json:"settings" gorm:"column:settings"` // 其他设置，存储azure版本等不需要检索的信息，详见dto.ChannelOtherSettings
 
+	// Pelican test (鹈鹕测智) configuration. The schedule lives on the user
+	// group now; these legacy per-channel switches are kept only for data
+	// migration and are no longer used to run tests.
+	PelicanEnabled         bool   `json:"pelican_enabled" gorm:"default:false"`
+	PelicanIntervalMinutes int    `json:"pelican_interval_minutes" gorm:"default:1440"`
+	PelicanNextAt          int64  `json:"pelican_next_at" gorm:"bigint;default:0"`
+	PelicanModels          string `json:"pelican_models" gorm:"type:text"`
+
 	// cache info
 	Keys []string `json:"-" gorm:"-"`
 	// BalanceDetail is the last balance query in channel responses; see
@@ -558,6 +566,11 @@ func BatchDeleteChannels(ids []int) (int64, error) {
 			tx.Rollback()
 			return 0, err
 		}
+		// Best effort: a partial schema (for example a focused test database)
+		// may not have the pelican table yet, and that must not block deletion.
+		if err := tx.Where("channel_id in (?)", chunk).Delete(&PelicanArtwork{}).Error; err != nil {
+			common.SysLog(common.LogText("failed to delete pelican artworks: channel_ids=%v, error=%v", chunk, err))
+		}
 	}
 	if err := tx.Commit().Error; err != nil {
 		return 0, err
@@ -654,8 +667,13 @@ func (channel *Channel) Update() error {
 		}
 	}
 	var err error
-	err = DB.Model(channel).Omit("key").Updates(channel).Error
+	err = DB.Model(channel).Omit("key", "pelican_enabled", "pelican_interval_minutes", "pelican_next_at", "pelican_models").Updates(channel).Error
 	if err != nil {
+		return err
+	}
+	// Updates skips zero values, so write the pelican model selection
+	// explicitly; this lets the administrator clear it from the channel form.
+	if err := DB.Model(channel).Update("pelican_models", channel.PelicanModels).Error; err != nil {
 		return err
 	}
 	defer BumpSyncTopic(SyncTopicChannels)
@@ -691,6 +709,9 @@ func (channel *Channel) Delete() error {
 		return err
 	}
 	defer BumpSyncTopic(SyncTopicChannels)
+	if err := DeletePelicanArtworksByChannel(channel.Id); err != nil {
+		common.SysLog(common.LogText("failed to delete pelican artworks: channel_id=%d, error=%v", channel.Id, err))
+	}
 	err = channel.DeleteAbilities()
 	return err
 }
@@ -754,19 +775,27 @@ func WithPluginCredentialRefreshLock(ctx context.Context, channelID int, refresh
 		if deadline, ok := ctx.Deadline(); ok {
 			wait = max(int(time.Until(deadline)/time.Second), 0)
 		}
-		return DB.WithContext(ctx).Connection(func(conn *gorm.DB) error {
+		db := DB.WithContext(ctx)
+		var refreshErr error
+		err := db.Connection(func(conn *gorm.DB) error {
 			var acquired sql.NullInt64
 			if err := conn.Raw("SELECT GET_LOCK(?, ?)", name, wait).Row().Scan(&acquired); err != nil {
 				return err
 			}
 			if acquired.Int64 != 1 {
-				return ErrPluginRefreshLockTimeout
+				refreshErr = ErrPluginRefreshLockTimeout
+				return nil
 			}
 			// The lock belongs to this connection until released, whatever
 			// happened to ctx meanwhile.
 			defer conn.WithContext(context.Background()).Exec("DO RELEASE_LOCK(?)", name)
-			return refresh()
+			refreshErr = refresh()
+			return nil
 		})
+		if err != nil {
+			return reportDirectDatabaseError(db, err)
+		}
+		return refreshErr
 	case common.UsingMainDatabase(common.DatabaseTypePostgreSQL):
 		// The commit releases the lock; it must not fail because ctx ended
 		// while refresh ran.
