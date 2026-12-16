@@ -159,6 +159,12 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             requiredRole: ROLE.ADMIN,
           },
           {
+            title: t('Channel status settings'),
+            url: '/channel-status-config',
+            icon: HeartPulse,
+            requiredRole: ROLE.ADMIN,
+          },
+          {
             title: t('Pelican Test Settings'),
             url: '/pelican-config',
             icon: Palette,

@@ -6,16 +6,14 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting/config"
 )
 
 type MonitorSetting struct {
-	AutoTestChannelEnabled bool     `json:"auto_test_channel_enabled"`
-	AutoTestChannelMinutes float64  `json:"auto_test_channel_minutes"`
-	ChannelTestMode        string   `json:"channel_test_mode"`
-	ChannelTestConcurrency int      `json:"channel_test_concurrency"`
-	MonitoredGroups        []string `json:"monitored_groups"`
+	AutoTestChannelEnabled bool    `json:"auto_test_channel_enabled"`
+	AutoTestChannelMinutes float64 `json:"auto_test_channel_minutes"`
+	ChannelTestMode        string  `json:"channel_test_mode"`
+	ChannelTestConcurrency int     `json:"channel_test_concurrency"`
 }
 
 const (
@@ -34,7 +32,6 @@ var monitorSetting = MonitorSetting{
 	AutoTestChannelMinutes: 10,
 	ChannelTestMode:        ChannelTestModeScheduledAll,
 	ChannelTestConcurrency: DefaultChannelTestConcurrency,
-	MonitoredGroups:        []string{},
 }
 
 func init() {
@@ -66,13 +63,6 @@ func GetMonitorSetting() *MonitorSetting {
 	return &monitorSetting
 }
 
-// MonitoredChannelGroups reads the status page filter without changing global settings.
-func MonitoredChannelGroups() []string {
-	common.OptionMapRWMutex.RLock()
-	defer common.OptionMapRWMutex.RUnlock()
-	return NormalizeMonitoredGroups(monitorSetting.MonitoredGroups)
-}
-
 // NormalizeMonitoredGroups trims names, drops blanks and removes duplicates while keeping order.
 func NormalizeMonitoredGroups(groups []string) []string {
 	normalized := make([]string, 0, len(groups))
@@ -89,15 +79,6 @@ func NormalizeMonitoredGroups(groups []string) []string {
 		normalized = append(normalized, name)
 	}
 	return normalized
-}
-
-// ParseMonitoredGroups validates a JSON string array option value.
-func ParseMonitoredGroups(value string) ([]string, error) {
-	var groups []string
-	if err := common.UnmarshalJsonStr(value, &groups); err != nil {
-		return nil, fmt.Errorf("monitored groups must be a JSON array of strings")
-	}
-	return NormalizeMonitoredGroups(groups), nil
 }
 
 func NormalizeChannelTestConcurrency(concurrency int) int {

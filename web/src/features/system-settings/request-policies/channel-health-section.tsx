@@ -17,14 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useQuery } from '@tanstack/react-query'
 import { useMemo, useRef, useEffect } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as z from 'zod'
 
-import { Checkbox } from '@/components/ui/checkbox'
 import {
   Form,
   FormControl,
@@ -46,7 +44,6 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { api } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
 import { parseHttpStatusCodeRules } from '@/lib/http-status-code-rules'
 
@@ -104,7 +101,6 @@ const createChannelHealthSchema = (
             t('Channel test concurrency must be between 1 and 32')
           ),
         channel_test_mode: z.enum(channelTestModes),
-        monitored_groups: z.array(z.string()),
       }),
     })
     .superRefine((values, ctx) => {
@@ -144,7 +140,6 @@ type NormalizedChannelHealthValues = {
   'monitor_setting.auto_test_channel_minutes': number
   'monitor_setting.channel_test_concurrency': number
   'monitor_setting.channel_test_mode': ChannelTestMode
-  'monitor_setting.monitored_groups': string
 }
 
 function normalizeChannelTestMode(value?: string): ChannelTestMode {
@@ -152,12 +147,6 @@ function normalizeChannelTestMode(value?: string): ChannelTestMode {
     return value
   }
   return 'scheduled_all'
-}
-
-function normalizeGroupSelection(groups: string[] | undefined): string[] {
-  return [
-    ...new Set((groups ?? []).map((group) => group.trim()).filter(Boolean)),
-  ].sort()
 }
 
 const buildFormDefaults = (
@@ -179,9 +168,6 @@ const buildFormDefaults = (
       defaults['monitor_setting.channel_test_concurrency'],
     channel_test_mode: normalizeChannelTestMode(
       defaults['monitor_setting.channel_test_mode']
-    ),
-    monitored_groups: normalizeGroupSelection(
-      defaults['monitor_setting.monitored_groups']
     ),
   },
 })
@@ -207,9 +193,6 @@ const normalizeDefaults = (
   'monitor_setting.channel_test_mode': normalizeChannelTestMode(
     defaults['monitor_setting.channel_test_mode']
   ),
-  'monitor_setting.monitored_groups': JSON.stringify(
-    normalizeGroupSelection(defaults['monitor_setting.monitored_groups'])
-  ),
 })
 
 const normalizeFormValues = (
@@ -231,9 +214,6 @@ const normalizeFormValues = (
   'monitor_setting.channel_test_concurrency':
     values.monitor_setting.channel_test_concurrency,
   'monitor_setting.channel_test_mode': values.monitor_setting.channel_test_mode,
-  'monitor_setting.monitored_groups': JSON.stringify(
-    normalizeGroupSelection(values.monitor_setting.monitored_groups)
-  ),
 })
 
 export function ChannelHealthSection({
@@ -242,20 +222,6 @@ export function ChannelHealthSection({
   const { t } = useTranslation()
   const updateOption = useSavePolicy()
   const channelHealthSchema = createChannelHealthSchema(t)
-  const groupsQuery = useQuery({
-    queryKey: ['channel-status-available-groups'],
-    queryFn: async ({ signal }) => {
-      const result = await api.get('/api/status/channels?days=7', { signal })
-      const payload = (result.data ?? {}) as { available_groups?: unknown }
-      return Array.isArray(payload.available_groups)
-        ? payload.available_groups.filter(
-            (group): group is string => typeof group === 'string'
-          )
-        : []
-    },
-    retry: false,
-    staleTime: 60_000,
-  })
   const baselineRef = useRef<NormalizedChannelHealthValues>(
     normalizeDefaults(defaultValues)
   )
@@ -279,12 +245,22 @@ export function ChannelHealthSection({
     baselineRef.current = normalizeDefaults(defaultValues)
   }, [defaultValues])
 
-  const autoDisableStatusCodes = form.watch('AutomaticDisableStatusCodes')
-  const channelTestMode = form.watch('monitor_setting.channel_test_mode')
-  const selectedGroups = form.watch('monitor_setting.monitored_groups') ?? []
-  const availableGroups = [
-    ...new Set([...(groupsQuery.data ?? []), ...selectedGroups]),
-  ].sort()
+  const [
+    autoDisableStatusCodes,
+    channelTestMode,
+    autoDisableEnabled,
+    autoEnableEnabled,
+    autoTestEnabled,
+  ] = useWatch({
+    control: form.control,
+    name: [
+      'AutomaticDisableStatusCodes',
+      'monitor_setting.channel_test_mode',
+      'AutomaticDisableChannelEnabled',
+      'AutomaticEnableChannelEnabled',
+      'monitor_setting.auto_test_channel_enabled',
+    ],
+  })
   let channelTestModeDescription: string
   switch (channelTestMode) {
     case 'auto_ban_only':
@@ -333,7 +309,7 @@ export function ChannelHealthSection({
       <div className='text-muted-foreground space-y-1 text-sm'>
         <p>{t('Source: global settings. Changes take effect after saving.')}</p>
         <p>
-          {form.watch('AutomaticDisableChannelEnabled')
+          {autoDisableEnabled
             ? t(
                 'Channels must also enable Auto Ban before automatic disabling can take effect.'
               )
@@ -341,19 +317,20 @@ export function ChannelHealthSection({
                 'With these settings, automatic disabling is off for all channels.'
               )}
         </p>
-        {form.watch('AutomaticEnableChannelEnabled') &&
-          !form.watch('monitor_setting.auto_test_channel_enabled') && (
-            <p>
-              {t(
-                'Scheduled recovery is off. Bulk channel tests can still re-enable automatically disabled channels.'
-              )}
-            </p>
-          )}
+        {autoEnableEnabled && !autoTestEnabled && (
+          <p>
+            {t(
+              'Scheduled recovery is off. Bulk channel tests can still re-enable automatically disabled channels.'
+            )}
+          </p>
+        )}
       </div>
       <Form {...form}>
-        <SettingsForm onSubmit={form.handleSubmit(onSubmit)}>
+        <SettingsForm
+          onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
+        >
           <SettingsPageFormActions
-            onSave={form.handleSubmit(onSubmit)}
+            onSave={() => void form.handleSubmit(onSubmit)()}
             isSaving={form.formState.isSubmitting}
           />
 
@@ -492,54 +469,6 @@ export function ChannelHealthSection({
                     <FormDescription>
                       {t(
                         'Maximum number of channels tested at the same time (1-32)'
-                      )}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name='monitor_setting.monitored_groups'
-                render={({ field }) => (
-                  <FormItem className='lg:col-span-2'>
-                    <FormLabel>{t('Monitored groups')}</FormLabel>
-                    <FormDescription>
-                      {t(
-                        'Select which channel groups are shown on the status page. Leave empty to monitor all groups.'
-                      )}
-                    </FormDescription>
-                    <div className='flex flex-wrap gap-x-4 gap-y-2'>
-                      {availableGroups.map((group) => (
-                        <label
-                          key={group}
-                          className='flex cursor-pointer items-center gap-2 text-sm'
-                        >
-                          <Checkbox
-                            checked={field.value.includes(group)}
-                            onCheckedChange={(checked) =>
-                              field.onChange(
-                                checked
-                                  ? [...field.value, group]
-                                  : field.value.filter(
-                                      (item: string) => item !== group
-                                    )
-                              )
-                            }
-                          />
-                          <span>{group}</span>
-                        </label>
-                      ))}
-                      {!availableGroups.length && !groupsQuery.isPending && (
-                        <span className='text-muted-foreground text-sm'>
-                          {t('No groups found')}
-                        </span>
-                      )}
-                    </div>
-                    <FormDescription>
-                      {t(
-                        'Only affects the status page; scheduled channel tests and auto-disable rules are unchanged.'
                       )}
                     </FormDescription>
                     <FormMessage />

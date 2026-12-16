@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -124,68 +125,62 @@ func TestBatchSetChannelTagDatabaseMatrix(t *testing.T) {
 	})
 }
 
-func TestPublicChannelStatusDatabaseMatrix(t *testing.T) {
-	runChannelDatabaseMatrix(t, "public_status_test_", func(t *testing.T, db *gorm.DB) {
-		channels := []Channel{{Name: "A", Models: "first,second", Group: "default, vip", Status: common.ChannelStatusEnabled}, {Name: "B", Status: common.ChannelStatusAutoDisabled}, {Name: "C", Group: "main", Status: common.ChannelStatusEnabled}, {Name: "D", Status: common.ChannelStatusManuallyDisabled}}
+func setChannelStatusSettingForTest(t *testing.T, setting operation_setting.ChannelStatusSetting) {
+	t.Helper()
+	require.True(t, handleConfigUpdate("channel_status_setting.enabled", strconv.FormatBool(setting.Enabled)))
+	groupsJSON, err := common.Marshal(setting.MonitoredGroups)
+	require.NoError(t, err)
+	require.True(t, handleConfigUpdate("channel_status_setting.monitored_groups", string(groupsJSON)))
+	require.True(t, handleConfigUpdate("channel_status_setting.poll_interval_minutes", strconv.Itoa(setting.PollIntervalMinutes)))
+}
+
+func TestPublicGroupStatusesDatabaseMatrix(t *testing.T) {
+	runChannelDatabaseMatrix(t, "public_group_status_test_", func(t *testing.T, db *gorm.DB) {
+		channels := []Channel{{Name: "A", Group: "default, vip", Status: common.ChannelStatusEnabled}, {Name: "B", Status: common.ChannelStatusAutoDisabled}, {Name: "C", Group: "main", Status: common.ChannelStatusEnabled}}
 		require.NoError(t, db.Create(&channels).Error)
-		t.Cleanup(func() { assert.NoError(t, db.Migrator().DropTable(&ChannelTestSample{})) })
-		require.NoError(t, db.AutoMigrate(&ChannelTestSample{}))
+		t.Cleanup(func() { assert.NoError(t, db.Migrator().DropTable(&ChannelProbeLog{})) })
+		require.NoError(t, db.AutoMigrate(&ChannelProbeLog{}))
 		now := time.Now()
+		windowStart := now.Add(-7 * 24 * time.Hour).Unix()
 		for i := range 62 {
 			stamp := now.Unix() - 100 + int64(i)
 			if i == 0 {
-				stamp = now.Add(-channelStatusWindow).Unix() - 1
+				stamp = windowStart - 1
 			}
-			require.NoError(t, db.Create(&ChannelTestSample{ChannelID: channels[0].Id, TestedAt: stamp, Succeeded: i != 61, LatencyMs: int64(i)}).Error)
+			require.NoError(t, db.Create(&ChannelProbeLog{GroupName: "vip", Model: "cheap-model", CreatedAt: stamp, Success: i != 61, LatencyMs: int64(i)}).Error)
 		}
-		require.NoError(t, db.AutoMigrate(&ChannelTestSample{}))
-		data, err := PublicChannelStatuses(t.Context(), now, 7)
+		previous := operation_setting.GetChannelStatusSetting()
+		t.Cleanup(func() { setChannelStatusSettingForTest(t, previous) })
+		setChannelStatusSettingForTest(t, operation_setting.ChannelStatusSetting{
+			Enabled:             true,
+			MonitoredGroups:     []string{"vip", "main", "missing"},
+			PollIntervalMinutes: 5,
+		})
+		data, err := PublicGroupStatuses(t.Context(), now, 7)
 		require.NoError(t, err)
-		require.Len(t, data, 2)
-		assert.Equal(t, "unhealthy", data[0].Status)
-		assert.Equal(t, "first", data[0].Model)
+		require.Len(t, data, 3)
+		assert.Equal(t, "vip", data[0].Group)
+		assert.Equal(t, ChannelProbeStatusUnhealthy, data[0].Status)
+		assert.Equal(t, "cheap-model", data[0].Model)
 		require.NotNil(t, data[0].Availability)
 		assert.InDelta(t, 6000.0/61, *data[0].Availability, 1e-9)
 		require.NotNil(t, data[0].LatencyMs)
 		assert.EqualValues(t, 61, *data[0].LatencyMs)
+		assert.EqualValues(t, now.Unix()-39, data[0].LastProbedAt)
 		require.Len(t, data[0].History, 60)
 		assert.True(t, data[0].History[0].Succeeded)
 		assert.EqualValues(t, 2, data[0].History[0].LatencyMs)
 		assert.False(t, data[0].History[59].Succeeded)
 		assert.EqualValues(t, 61, data[0].History[59].LatencyMs)
-		assert.Equal(t, []string{"default", "vip"}, data[0].Groups)
-		assert.Equal(t, "C", data[1].Name)
-		assert.Equal(t, []string{"main"}, data[1].Groups)
-		assert.Equal(t, "unknown", data[1].Status)
-		assert.Equal(t, []PublicChannelStatusSample{}, data[1].History)
+		assert.Equal(t, "main", data[1].Group)
+		assert.Equal(t, ChannelProbeStatusUnknown, data[1].Status)
+		assert.Equal(t, []PublicGroupStatusSample{}, data[1].History)
 		assert.Nil(t, data[1].Availability)
 		assert.Nil(t, data[1].LatencyMs)
+		assert.Equal(t, "missing", data[2].Group)
 		groups, err := AvailableChannelGroups(t.Context())
 		require.NoError(t, err)
 		assert.Equal(t, []string{"default", "main", "vip"}, groups)
-		monitorSetting := operation_setting.GetMonitorSetting()
-		previousGroups := monitorSetting.MonitoredGroups
-		t.Cleanup(func() { monitorSetting.MonitoredGroups = previousGroups })
-		monitorSetting.MonitoredGroups = []string{"vip"}
-		data, err = PublicChannelStatuses(t.Context(), now, 7)
-		require.NoError(t, err)
-		require.Len(t, data, 1)
-		assert.Equal(t, "A", data[0].Name)
-		assert.EqualValues(t, 61, data[0].History[len(data[0].History)-1].LatencyMs)
-		monitorSetting.MonitoredGroups = []string{"main"}
-		data, err = PublicChannelStatuses(t.Context(), now, 7)
-		require.NoError(t, err)
-		require.Len(t, data, 1)
-		assert.Equal(t, "C", data[0].Name)
-		monitorSetting.MonitoredGroups = []string{"missing"}
-		data, err = PublicChannelStatuses(t.Context(), now, 7)
-		require.NoError(t, err)
-		assert.Empty(t, data)
-		monitorSetting.MonitoredGroups = previousGroups
-		RecordChannelTest(channels[0].Id, true, 12)
-		data, err = PublicChannelStatuses(t.Context(), time.Now(), 30)
-		require.NoError(t, err)
-		assert.Equal(t, "healthy", data[0].Status)
 	})
 }
 
@@ -473,4 +468,37 @@ func TestAutoDisableOfAScheduledPluginKeyBumpsChannelsOnFollowers(t *testing.T) 
 			assert.Equal(t, tc.bump, before != revision())
 		})
 	}
+}
+
+func TestChannelProbeTokenDatabaseMatrix(t *testing.T) {
+	runChannelDatabaseMatrix(t, "probe_token_test_", func(t *testing.T, db *gorm.DB) {
+		t.Cleanup(func() { assert.NoError(t, db.Migrator().DropTable(&Token{}, &User{})) })
+		require.NoError(t, db.AutoMigrate(&User{}, &Token{}))
+		users := []User{
+			{Username: "customer", AffCode: "cust", Role: common.RoleCommonUser, Status: common.UserStatusEnabled},
+			{Username: "operator", AffCode: "root", Role: common.RoleRootUser, Status: common.UserStatusEnabled},
+		}
+		require.NoError(t, db.Create(&users).Error)
+		customerID, rootID := users[0].Id, users[1].Id
+		tokens := []Token{
+			{UserId: customerID, Name: "channel-probe", Group: "vip", Key: "customer-key", UnlimitedQuota: true},
+			{UserId: rootID, Name: "personal", Group: "vip", Key: "personal-key", UnlimitedQuota: true},
+			{UserId: rootID, Name: "channel-probe", Group: "other", Key: "other-key", UnlimitedQuota: true},
+			{UserId: rootID, Name: "channel-probe", Group: "vip", Key: "expired-key", UnlimitedQuota: true, ExpiredTime: time.Now().Unix() - 1},
+			{UserId: rootID, Name: "channel-probe", Group: "vip", Key: "spent-key"},
+			{UserId: rootID, Name: "channel-probe", Group: "vip", Key: "probe-key", RemainQuota: 100, ModelLimitsEnabled: true, ModelLimits: "allowed"},
+		}
+		require.NoError(t, db.Create(&tokens).Error)
+		token, err := FindProbeTokenForGroup("vip", "blocked")
+		require.Error(t, err)
+		assert.Nil(t, token)
+		token, err = FindProbeTokenForGroup("vip", "allowed")
+		require.NoError(t, err)
+		require.NotNil(t, token)
+		assert.Equal(t, tokens[5].Id, token.Id)
+		require.NoError(t, db.Model(&users[1]).Update("status", common.UserStatusDisabled).Error)
+		token, err = FindProbeTokenForGroup("vip", "allowed")
+		require.Error(t, err)
+		assert.Nil(t, token)
+	})
 }
