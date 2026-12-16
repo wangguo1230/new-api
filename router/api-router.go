@@ -205,6 +205,17 @@ func SetApiRouter(router *gin.Engine) {
 			subscriptionAdminRoute.DELETE("/user_subscriptions/:id", controller.AdminDeleteUserSubscription)
 		}
 
+		// Channel status probing configuration and logs (admin only)
+		channelStatusRoute := apiRouter.Group("/channel-status")
+		channelStatusRoute.Use(middleware.AdminAuth())
+		{
+			channelStatusRoute.GET("/config", controller.GetChannelStatusConfig)
+			channelStatusRoute.PUT("/config", controller.UpdateChannelStatusConfig)
+			channelStatusRoute.POST("/probe/run", controller.RunChannelStatusProbe)
+			channelStatusRoute.GET("/probe/logs", controller.GetChannelProbeLogs)
+			channelStatusRoute.GET("/config/logs", controller.GetChannelStatusConfigLogs)
+		}
+
 		// Subscription payment callbacks (no auth)
 		apiRouter.POST("/subscription/epay/notify", anonymousRequestBodyLimit, controller.SubscriptionEpayNotify)
 		apiRouter.GET("/subscription/epay/notify", controller.SubscriptionEpayNotify)

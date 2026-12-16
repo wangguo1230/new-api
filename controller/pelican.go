@@ -752,10 +752,16 @@ func pelicanChannelModels(channel *model.Channel) []string {
 		availableSet[strings.TrimSpace(name)] = struct{}{}
 	}
 	models := make([]string, 0, len(selected))
+	seen := make(map[string]struct{}, len(selected))
 	for _, name := range selected {
-		if _, ok := availableSet[name]; ok {
-			models = append(models, name)
+		if _, ok := availableSet[name]; !ok {
+			continue
 		}
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
+		models = append(models, name)
 	}
 	return models
 }
@@ -1008,26 +1014,37 @@ func pelicanResultsByChannel(artworks []*model.PelicanArtwork) map[int]map[strin
 	return resultsByChannel
 }
 
-// buildPelicanChannelItem shows the selected pelican models plus any model that
-// only exists in older artwork, so history is never hidden.
+// buildPelicanChannelItem shows the selected pelican models plus models that
+// still have historical artwork, even when they are no longer selected for the
+// test. Models that are no longer offered by the channel are dropped, because
+// they cannot be tested and only keep stale history visible.
 func buildPelicanChannelItem(channel *model.Channel, resultsByChannel map[int]map[string][]pelicanResultItem) pelicanChannelItem {
-	seen := make(map[string]struct{})
-	names := make([]string, 0)
-	for _, modelName := range channel.GetPelicanModels() {
-		if _, ok := seen[modelName]; ok {
-			continue
-		}
-		seen[modelName] = struct{}{}
-		names = append(names, modelName)
+	availableSet := make(map[string]struct{})
+	for _, name := range channel.GetModels() {
+		availableSet[strings.TrimSpace(name)] = struct{}{}
 	}
 	byModel := resultsByChannel[channel.Id]
-	for modelName := range byModel {
+	seen := make(map[string]struct{})
+	names := make([]string, 0, len(byModel))
+	for _, modelName := range pelicanChannelModels(channel) {
 		if _, ok := seen[modelName]; ok {
 			continue
 		}
 		seen[modelName] = struct{}{}
 		names = append(names, modelName)
 	}
+	historyNames := make([]string, 0, len(byModel))
+	for modelName := range byModel {
+		if _, ok := availableSet[strings.TrimSpace(modelName)]; !ok {
+			continue
+		}
+		if _, ok := seen[modelName]; ok {
+			continue
+		}
+		historyNames = append(historyNames, modelName)
+	}
+	sort.Strings(historyNames)
+	names = append(names, historyNames...)
 	models := make([]pelicanModelItem, 0, len(names))
 	for _, modelName := range names {
 		results := byModel[modelName]
@@ -1077,16 +1094,21 @@ func GetPelicanChannels(c *gin.Context) {
 		}
 		groupChannels := make([]pelicanChannelItem, 0)
 		for _, channel := range channels {
-			if len(channel.GetPelicanModels()) == 0 {
+			belongs := false
+			for _, name := range channel.GetGroups() {
+				if name == config.Group {
+					belongs = true
+					break
+				}
+			}
+			if !belongs {
 				continue
 			}
-			for _, name := range channel.GetGroups() {
-				if name != config.Group {
-					continue
-				}
-				groupChannels = append(groupChannels, buildPelicanChannelItem(channel, resultsByChannel))
-				break
+			item := buildPelicanChannelItem(channel, resultsByChannel)
+			if len(item.Models) == 0 {
+				continue
 			}
+			groupChannels = append(groupChannels, item)
 		}
 		if len(groupChannels) == 0 {
 			continue
@@ -1101,6 +1123,308 @@ func GetPelicanChannels(c *gin.Context) {
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": groups})
+}
+
+type pelicanOverviewModel struct {
+	Name        string             `json:"name"`
+	Selected    bool               `json:"selected"`
+	Available   bool               `json:"available"`
+	Visible     bool               `json:"visible"`
+	Reason      string             `json:"reason"`
+	ResultCount int                `json:"result_count"`
+	Latest      *pelicanResultItem `json:"latest"`
+}
+
+type pelicanOverviewChannel struct {
+	Id          int                    `json:"id"`
+	Name        string                 `json:"name"`
+	Status      int                    `json:"status"`
+	Removed     bool                   `json:"removed"`
+	ResultCount int                    `json:"result_count"`
+	Models      []pelicanOverviewModel `json:"models"`
+}
+
+type pelicanOverviewGroup struct {
+	Group           string                   `json:"group"`
+	Enabled         bool                     `json:"enabled"`
+	IntervalMinutes int                      `json:"interval_minutes"`
+	NextAt          int64                    `json:"next_at"`
+	Running         bool                     `json:"running"`
+	Channels        []pelicanOverviewChannel `json:"channels"`
+}
+
+type pelicanOverviewSummary struct {
+	Groups                 int `json:"groups"`
+	EnabledGroups          int `json:"enabled_groups"`
+	Channels               int `json:"channels"`
+	EnabledChannels        int `json:"enabled_channels"`
+	DisabledChannels       int `json:"disabled_channels"`
+	Results                int `json:"results"`
+	DisabledChannelResults int `json:"disabled_channel_results"`
+}
+
+// buildPelicanOverviewChannel lists the models that matter for the pelican
+// test (selected ones and ones with history), together with whether the public
+// artwork page shows them and why.
+func buildPelicanOverviewChannel(groupEnabled bool, channel *model.Channel, byModel map[string][]pelicanResultItem) pelicanOverviewChannel {
+	availableSet := make(map[string]struct{})
+	for _, name := range channel.GetModels() {
+		availableSet[strings.TrimSpace(name)] = struct{}{}
+	}
+	selectedSet := make(map[string]struct{})
+	names := make([]string, 0)
+	seen := make(map[string]struct{})
+	for _, name := range channel.GetPelicanModels() {
+		selectedSet[name] = struct{}{}
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
+		names = append(names, name)
+	}
+	historyNames := make([]string, 0, len(byModel))
+	for name := range byModel {
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		historyNames = append(historyNames, name)
+	}
+	sort.Strings(historyNames)
+	names = append(names, historyNames...)
+
+	removed := channel.Status != common.ChannelStatusEnabled
+	models := make([]pelicanOverviewModel, 0, len(names))
+	channelResults := 0
+	for _, modelName := range names {
+		results := byModel[modelName]
+		if results == nil {
+			results = make([]pelicanResultItem, 0)
+		}
+		channelResults += len(results)
+		_, selected := selectedSet[modelName]
+		_, available := availableSet[strings.TrimSpace(modelName)]
+		visible := groupEnabled && available && (selected || len(results) > 0)
+		reason := "visible"
+		switch {
+		case !groupEnabled:
+			reason = "group_disabled"
+		case !available:
+			reason = "model_unavailable"
+		case removed:
+			reason = "channel_disabled"
+		case !selected && len(results) == 0:
+			reason = "no_results"
+		case len(results) == 0:
+			reason = "pending"
+		case !selected:
+			reason = "history_only"
+		}
+		var latest *pelicanResultItem
+		if len(results) > 0 {
+			item := results[0]
+			latest = &item
+		}
+		models = append(models, pelicanOverviewModel{
+			Name:        modelName,
+			Selected:    selected,
+			Available:   available,
+			Visible:     visible,
+			Reason:      reason,
+			ResultCount: len(results),
+			Latest:      latest,
+		})
+	}
+	return pelicanOverviewChannel{
+		Id:          channel.Id,
+		Name:        channel.Name,
+		Status:      channel.Status,
+		Removed:     removed,
+		ResultCount: channelResults,
+		Models:      models,
+	}
+}
+
+// GetPelicanOverview lists every pelican group with its channels and models,
+// including disabled groups and channels, so operators can see why a result is
+// shown or hidden on the public artwork page.
+func GetPelicanOverview(c *gin.Context) {
+	configs, err := model.GetPelicanGroupConfigs()
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	channels, err := model.GetAllChannelsForPelican()
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	channelIds := make([]int, 0, len(channels))
+	for _, channel := range channels {
+		channelIds = append(channelIds, channel.Id)
+	}
+	artworks, err := model.PelicanArtworkList(channelIds)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	resultsByChannel := pelicanResultsByChannel(artworks)
+
+	groups := make(map[string]*pelicanOverviewGroup)
+	for _, config := range configs {
+		groups[config.Group] = &pelicanOverviewGroup{
+			Group:           config.Group,
+			Enabled:         config.Enabled,
+			IntervalMinutes: config.IntervalMinutes,
+			NextAt:          config.NextAt,
+			Running:         pelicanGroupRunning(config.Group),
+			Channels:        make([]pelicanOverviewChannel, 0),
+		}
+	}
+	for _, channel := range channels {
+		for _, group := range channel.GetGroups() {
+			if group == "" {
+				continue
+			}
+			if _, ok := groups[group]; ok {
+				continue
+			}
+			groups[group] = &pelicanOverviewGroup{
+				Group:           group,
+				IntervalMinutes: model.PelicanDefaultIntervalMinutes,
+				Channels:        make([]pelicanOverviewChannel, 0),
+			}
+		}
+	}
+	groupNames := make([]string, 0, len(groups))
+	for name := range groups {
+		groupNames = append(groupNames, name)
+	}
+	sort.Strings(groupNames)
+
+	items := make([]pelicanOverviewGroup, 0, len(groupNames))
+	relevantChannels := make(map[int]struct{})
+	summary := pelicanOverviewSummary{Groups: len(groupNames)}
+	for _, name := range groupNames {
+		group := groups[name]
+		if group.Enabled {
+			summary.EnabledGroups++
+		}
+		for _, channel := range channels {
+			belongs := false
+			for _, channelGroup := range channel.GetGroups() {
+				if channelGroup == name {
+					belongs = true
+					break
+				}
+			}
+			if !belongs {
+				continue
+			}
+			item := buildPelicanOverviewChannel(group.Enabled, channel, resultsByChannel[channel.Id])
+			if len(item.Models) == 0 {
+				continue
+			}
+			group.Channels = append(group.Channels, item)
+			relevantChannels[channel.Id] = struct{}{}
+		}
+		items = append(items, *group)
+	}
+	for _, channel := range channels {
+		if _, ok := relevantChannels[channel.Id]; !ok {
+			continue
+		}
+		summary.Channels++
+		if channel.Status == common.ChannelStatusEnabled {
+			summary.EnabledChannels++
+		} else {
+			summary.DisabledChannels++
+		}
+		resultCount := 0
+		for _, results := range resultsByChannel[channel.Id] {
+			resultCount += len(results)
+		}
+		summary.Results += resultCount
+		if channel.Status != common.ChannelStatusEnabled {
+			summary.DisabledChannelResults += resultCount
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
+		"groups":  items,
+		"summary": summary,
+	}})
+}
+
+type pelicanHistoryClearRequest struct {
+	ChannelIds []int `json:"channel_ids"`
+}
+
+// ClearPelicanHistory deletes pelican artwork records of disabled channels,
+// either all of them or the requested channel ids. Enabled channels are never
+// touched.
+func ClearPelicanHistory(c *gin.Context) {
+	request := pelicanHistoryClearRequest{}
+	if err := c.ShouldBindJSON(&request); err != nil && !errors.Is(err, io.EOF) {
+		common.ApiError(c, err)
+		return
+	}
+	requested := make(map[int]struct{}, len(request.ChannelIds))
+	for _, id := range request.ChannelIds {
+		if id > 0 {
+			requested[id] = struct{}{}
+		}
+	}
+	channels, err := model.GetAllChannelsForPelican()
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	channelIds := make([]int, 0)
+	for _, channel := range channels {
+		if channel.Status == common.ChannelStatusEnabled {
+			continue
+		}
+		if len(requested) > 0 {
+			if _, ok := requested[channel.Id]; !ok {
+				continue
+			}
+		}
+		channelIds = append(channelIds, channel.Id)
+	}
+	if len(channelIds) == 0 {
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"deleted": 0, "channels": 0}})
+		return
+	}
+	artworks, err := model.PelicanArtworkList(channelIds)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	resultsByChannel := make(map[int]int)
+	for _, artwork := range artworks {
+		resultsByChannel[artwork.ChannelId]++
+	}
+	deleted := 0
+	deletedChannels := 0
+	for _, channelId := range channelIds {
+		if resultsByChannel[channelId] == 0 {
+			continue
+		}
+		if err := model.DeletePelicanArtworksByChannel(channelId); err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		deleted += resultsByChannel[channelId]
+		deletedChannels++
+	}
+	recordManageAudit(c, "pelican.history_clear", map[string]any{
+		"channel_ids": request.ChannelIds,
+		"channels":    deletedChannels,
+		"deleted":     deleted,
+	})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
+		"deleted":  deleted,
+		"channels": deletedChannels,
+	}})
 }
 
 // GetPelicanArtwork serves one stored SVG after checking that its channel still

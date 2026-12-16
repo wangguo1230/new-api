@@ -19,6 +19,7 @@ import (
 func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(channelTestHandler{})
 	service.RegisterSystemTaskHandler(pelicanTestHandler{})
+	service.RegisterSystemTaskHandler(channelStatusProbeHandler{})
 	service.RegisterSystemTaskHandler(channelBalanceHandler{})
 	service.RegisterSystemTaskHandler(channelReconcileHandler{})
 	service.RegisterSystemTaskHandler(modelUpdateHandler{})
@@ -263,6 +264,49 @@ func (asyncTaskPollHandler) NewPayload() any { return nil }
 
 func (asyncTaskPollHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
 	summary := service.RunTaskPollingOnce(ctx, service.NewSystemTaskProgressReporter(task, runnerID))
+	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, summary, nil)
+}
+
+// channelStatusProbeHandler probes every monitored group on the configured
+// polling interval. Enablement and cadence come from channel_status_setting.
+type channelStatusProbeHandler struct{}
+
+func (channelStatusProbeHandler) Type() string { return model.SystemTaskTypeChannelProbe }
+
+func (channelStatusProbeHandler) Enabled() bool {
+	setting := operation_setting.GetChannelStatusSetting()
+	return setting.Enabled && len(setting.MonitoredGroups) > 0
+}
+
+func (channelStatusProbeHandler) Interval() time.Duration {
+	minutes := operation_setting.GetChannelStatusSetting().PollIntervalMinutes
+	if minutes <= 0 {
+		minutes = operation_setting.DefaultChannelStatusPollIntervalMinutes
+	}
+	return time.Duration(minutes) * time.Minute
+}
+
+func (channelStatusProbeHandler) NewPayload() any { return nil }
+
+type channelStatusProbeTaskPayload struct {
+	Trigger string `json:"trigger,omitempty"`
+}
+
+func (channelStatusProbeHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	payload := channelStatusProbeTaskPayload{}
+	if err := task.DecodePayload(&payload); err != nil {
+		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, nil, err)
+		return
+	}
+	trigger := payload.Trigger
+	if trigger == "" {
+		trigger = "scheduled"
+	}
+	summary, err := service.RunChannelProbe(ctx, trigger)
+	if err != nil {
+		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, summary, err)
+		return
+	}
 	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, summary, nil)
 }
 

@@ -183,7 +183,7 @@ export type CodexCredentialRefreshResponse = {
 export async function getChannels(
   params: GetChannelsParams = {}
 ): Promise<GetChannelsResponse> {
-  const res = await api.get('/api/channel', { params })
+  const res = await api.get('/api/channel/', { params })
   return res.data
 }
 
@@ -237,7 +237,7 @@ export async function getChannelDefaultBaseURLs(): Promise<
 export async function createChannel(
   data: AddChannelRequest
 ): Promise<{ success: boolean; message?: string; data?: { ids?: number[] } }> {
-  const res = await api.post('/api/channel', data, channelActionConfig())
+  const res = await api.post('/api/channel/', data, channelActionConfig())
   return res.data
 }
 

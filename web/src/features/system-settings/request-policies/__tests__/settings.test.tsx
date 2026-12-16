@@ -238,20 +238,6 @@ describe('request policy settings', () => {
     }
   )
 
-  it('saves selected monitored groups as a JSON array', async () => {
-    await renderPolicies('/system-settings/request-policies/health')
-    await userEvent.click(
-      await screen.findByRole('checkbox', { name: 'vip' })
-    )
-    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
-    await waitFor(() =>
-      expect(api.patch).toHaveBeenCalledExactlyOnceWith(
-        '/api/option/request_policy',
-        { options: { 'monitor_setting.monitored_groups': '["vip"]' } }
-      )
-    )
-  })
-
   it('invalid retry status ranges show validation and do not write options', async () => {
     await renderPolicies('/system-settings/request-policies/retry')
     const codes = await screen.findByRole('textbox', {

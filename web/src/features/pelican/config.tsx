@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BellRing, Bird, Play, Save } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -18,10 +18,12 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { api } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
+import { PelicanResultsPanel } from './results'
 import {
   PELICAN_DEFAULT_INTERVAL,
   PELICAN_INTERVAL_PRESETS,
@@ -95,14 +97,21 @@ function ChannelLine({ channel }: { channel: PelicanConfigChannel }) {
 
 function GroupCard({
   group,
+  showDisabledChannels,
   onChanged,
 }: {
   group: PelicanConfigGroup
+  showDisabledChannels: boolean
   onChanged: () => void
 }) {
   const { t } = useTranslation()
   const [enabled, setEnabled] = useState(group.enabled)
   const [intervalMinutes, setIntervalMinutes] = useState(group.interval_minutes)
+  const visibleChannels = showDisabledChannels
+    ? group.channels
+    : group.channels.filter(
+        (channel) => channel.status === CHANNEL_STATUS_ENABLED
+      )
 
   useEffect(() => {
     setEnabled(group.enabled)
@@ -120,6 +129,24 @@ function GroupCard({
       channel.status === CHANNEL_STATUS_ENABLED &&
       channel.pelican_models.length > 0
   )
+  let channelList: ReactNode
+  if (group.channels.length === 0) {
+    channelList = (
+      <p className='text-muted-foreground rounded-lg border border-dashed border-slate-300/70 px-3 py-4 text-center text-xs dark:border-white/10'>
+        {t('No channel belongs to this group yet.')}
+      </p>
+    )
+  } else if (visibleChannels.length === 0) {
+    channelList = (
+      <p className='text-muted-foreground rounded-lg border border-dashed border-slate-300/70 px-3 py-4 text-center text-xs dark:border-white/10'>
+        {t('No enabled channels to show in this group.')}
+      </p>
+    )
+  } else {
+    channelList = visibleChannels.map((channel) => (
+      <ChannelLine key={channel.id} channel={channel} />
+    ))
+  }
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -155,7 +182,12 @@ function GroupCard({
           <CardTitle className='flex items-center gap-2 text-base'>
             <span className='truncate'>{group.group}</span>
             <span className='text-muted-foreground text-xs font-normal'>
-              {t('{{count}} channels', { count: group.channels.length })}
+              {visibleChannels.length === group.channels.length
+                ? t('{{count}} channels', { count: group.channels.length })
+                : t('{{visible}} of {{total}} channels', {
+                    visible: visibleChannels.length,
+                    total: group.channels.length,
+                  })}
             </span>
           </CardTitle>
           <CardDescription>
@@ -246,15 +278,7 @@ function GroupCard({
         </div>
         <div className='space-y-2'>
           <p className='text-xs font-medium'>{t('Channels')}</p>
-          {group.channels.length === 0 ? (
-            <p className='text-muted-foreground rounded-lg border border-dashed border-slate-300/70 px-3 py-4 text-center text-xs dark:border-white/10'>
-              {t('No channel belongs to this group yet.')}
-            </p>
-          ) : (
-            group.channels.map((channel) => (
-              <ChannelLine key={channel.id} channel={channel} />
-            ))
-          )}
+          {channelList}
           <p className='text-muted-foreground text-xs'>
             {t(
               "Open a channel's edit form to choose the models it tests for Pelican."
@@ -399,6 +423,8 @@ export function PelicanConfigPage() {
     retry: false,
     meta: { errorToast: false },
   })
+  const [onlyEnabledGroups, setOnlyEnabledGroups] = useState(false)
+  const [showDisabledChannels, setShowDisabledChannels] = useState(true)
 
   const onChanged = () => {
     void queryClient.invalidateQueries({ queryKey: ['pelican-config'] })
@@ -418,10 +444,43 @@ export function PelicanConfigPage() {
   }
 
   const enabledGroups = query.data.groups.filter((group) => group.enabled)
+  const filteredGroups = onlyEnabledGroups
+    ? query.data.groups.filter((group) => group.enabled)
+    : query.data.groups
   const adminCount = query.data.admins.length
+  let groupsContent: ReactNode
+  if (query.data.groups.length === 0) {
+    groupsContent = (
+      <p className='text-muted-foreground rounded-xl border border-dashed border-slate-300/70 px-4 py-8 text-center text-sm dark:border-white/10'>
+        {t('No user group exists yet. Create a group before running tests.')}
+      </p>
+    )
+  } else {
+    groupsContent = (
+      <>
+        {filteredGroups.length === 0 && (
+          <p className='text-muted-foreground rounded-xl border border-dashed border-slate-300/70 px-4 py-8 text-center text-sm dark:border-white/10'>
+            {t('No groups match the current filters.')}
+          </p>
+        )}
+        {query.data.groups.map((group) => (
+          <div
+            key={group.group}
+            hidden={onlyEnabledGroups && !group.enabled}
+          >
+            <GroupCard
+              group={group}
+              showDisabledChannels={showDisabledChannels}
+              onChanged={onChanged}
+            />
+          </div>
+        ))}
+      </>
+    )
+  }
 
   return (
-    <div className='mx-auto w-full max-w-5xl py-6 sm:py-8'>
+    <div className='w-full py-6 sm:py-8'>
       <header className='mb-8 flex items-start gap-3 border-b border-amber-900/10 pb-6 dark:border-white/10'>
         <span className='flex size-11 shrink-0 items-center justify-center rounded-xl bg-amber-600/10 text-amber-700 dark:text-amber-400'>
           <Bird aria-hidden className='size-6' />
@@ -449,33 +508,51 @@ export function PelicanConfigPage() {
         </div>
       </header>
 
-      <div className='space-y-5'>
-        {query.data.groups.length === 0 ? (
-          <p className='text-muted-foreground rounded-xl border border-dashed border-slate-300/70 px-4 py-8 text-center text-sm dark:border-white/10'>
-            {t('No user group exists yet. Create a group before running tests.')}
-          </p>
-        ) : (
-          query.data.groups.map((group) => (
-            <GroupCard
-              key={group.group}
-              group={group}
-              onChanged={onChanged}
-            />
-          ))
-        )}
-        <NotifyCard config={query.data} onChanged={onChanged} />
-      </div>
-
-      <footer className='text-muted-foreground mt-8 text-xs leading-relaxed'>
-        {t(
-          'Each group has its own interval, from {{min}} to {{max}} minutes. The default is {{default}} minutes. A disabled channel stays out of the test and is marked as excluded.',
-          {
-            min: PELICAN_MIN_INTERVAL,
-            max: PELICAN_MAX_INTERVAL,
-            default: PELICAN_DEFAULT_INTERVAL,
-          }
-        )}
-      </footer>
+      <Tabs defaultValue='settings' className='space-y-5'>
+        <TabsList>
+          <TabsTrigger value='settings'>{t('Test settings')}</TabsTrigger>
+          <TabsTrigger value='results'>{t('Results overview')}</TabsTrigger>
+        </TabsList>
+        <TabsContent value='settings' className='space-y-5'>
+          {query.data.groups.length > 0 && (
+            <div className='flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-slate-200/70 px-4 py-3 dark:border-white/10'>
+              <Label className='flex items-center gap-2 text-sm font-normal'>
+                <Checkbox
+                  checked={onlyEnabledGroups}
+                  onCheckedChange={(checked) =>
+                    setOnlyEnabledGroups(checked === true)
+                  }
+                />
+                {t('Only groups with the Pelican test on')}
+              </Label>
+              <Label className='flex items-center gap-2 text-sm font-normal'>
+                <Checkbox
+                  checked={showDisabledChannels}
+                  onCheckedChange={(checked) =>
+                    setShowDisabledChannels(checked === true)
+                  }
+                />
+                {t('Show disabled channels')}
+              </Label>
+            </div>
+          )}
+          {groupsContent}
+          <NotifyCard config={query.data} onChanged={onChanged} />
+          <footer className='text-muted-foreground mt-8 text-xs leading-relaxed'>
+            {t(
+              'Each group has its own interval, from {{min}} to {{max}} minutes. The default is {{default}} minutes. A disabled channel stays out of the test and is marked as excluded.',
+              {
+                min: PELICAN_MIN_INTERVAL,
+                max: PELICAN_MAX_INTERVAL,
+                default: PELICAN_DEFAULT_INTERVAL,
+              }
+            )}
+          </footer>
+        </TabsContent>
+        <TabsContent value='results'>
+          <PelicanResultsPanel />
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }
