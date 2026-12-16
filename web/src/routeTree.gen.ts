@@ -27,6 +27,7 @@ import { Route as errors403RouteImport } from './routes/(errors)/403'
 import { Route as errors404RouteImport } from './routes/(errors)/404'
 import { Route as errors500RouteImport } from './routes/(errors)/500'
 import { Route as errors503RouteImport } from './routes/(errors)/503'
+import { Route as AuthenticatedChannelStatusConfigRouteImport } from './routes/_authenticated/channel-status-config'
 import { Route as AuthenticatedChat2linkRouteImport } from './routes/_authenticated/chat2link'
 import { Route as AuthenticatedPelicanRouteImport } from './routes/_authenticated/pelican'
 import { Route as AuthenticatedPelicanConfigRouteImport } from './routes/_authenticated/pelican-config'
@@ -168,6 +169,12 @@ const errors503Route = errors503RouteImport.update({
   path: '/503',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedChannelStatusConfigRoute =
+  AuthenticatedChannelStatusConfigRouteImport.update({
+    id: '/channel-status-config',
+    path: '/channel-status-config',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedChat2linkRoute = AuthenticatedChat2linkRouteImport.update({
   id: '/chat2link',
   path: '/chat2link',
@@ -487,6 +494,7 @@ export interface FileRoutesByFullPath {
   '/404': typeof errors404Route
   '/500': typeof errors500Route
   '/503': typeof errors503Route
+  '/channel-status-config': typeof AuthenticatedChannelStatusConfigRoute
   '/chat2link': typeof AuthenticatedChat2linkRoute
   '/pelican': typeof AuthenticatedPelicanRoute
   '/pelican-config': typeof AuthenticatedPelicanConfigRoute
@@ -556,6 +564,7 @@ export interface FileRoutesByTo {
   '/404': typeof errors404Route
   '/500': typeof errors500Route
   '/503': typeof errors503Route
+  '/channel-status-config': typeof AuthenticatedChannelStatusConfigRoute
   '/chat2link': typeof AuthenticatedChat2linkRoute
   '/pelican': typeof AuthenticatedPelicanRoute
   '/pelican-config': typeof AuthenticatedPelicanConfigRoute
@@ -629,6 +638,7 @@ export interface FileRoutesById {
   '/(errors)/404': typeof errors404Route
   '/(errors)/500': typeof errors500Route
   '/(errors)/503': typeof errors503Route
+  '/_authenticated/channel-status-config': typeof AuthenticatedChannelStatusConfigRoute
   '/_authenticated/chat2link': typeof AuthenticatedChat2linkRoute
   '/_authenticated/pelican': typeof AuthenticatedPelicanRoute
   '/_authenticated/pelican-config': typeof AuthenticatedPelicanConfigRoute
@@ -701,6 +711,7 @@ export interface FileRouteTypes {
     | '/404'
     | '/500'
     | '/503'
+    | '/channel-status-config'
     | '/chat2link'
     | '/pelican'
     | '/pelican-config'
@@ -770,6 +781,7 @@ export interface FileRouteTypes {
     | '/404'
     | '/500'
     | '/503'
+    | '/channel-status-config'
     | '/chat2link'
     | '/pelican'
     | '/pelican-config'
@@ -842,6 +854,7 @@ export interface FileRouteTypes {
     | '/(errors)/404'
     | '/(errors)/500'
     | '/(errors)/503'
+    | '/_authenticated/channel-status-config'
     | '/_authenticated/chat2link'
     | '/_authenticated/pelican'
     | '/_authenticated/pelican-config'
@@ -1042,6 +1055,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/503'
       preLoaderRoute: typeof errors503RouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/channel-status-config': {
+      id: '/_authenticated/channel-status-config'
+      path: '/channel-status-config'
+      fullPath: '/channel-status-config'
+      preLoaderRoute: typeof AuthenticatedChannelStatusConfigRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/chat2link': {
       id: '/_authenticated/chat2link'
@@ -1501,6 +1521,7 @@ const AuthenticatedSystemSettingsRouteRouteWithChildren =
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedSystemSettingsRouteRoute: typeof AuthenticatedSystemSettingsRouteRouteWithChildren
+  AuthenticatedChannelStatusConfigRoute: typeof AuthenticatedChannelStatusConfigRoute
   AuthenticatedChat2linkRoute: typeof AuthenticatedChat2linkRoute
   AuthenticatedPelicanRoute: typeof AuthenticatedPelicanRoute
   AuthenticatedPelicanConfigRoute: typeof AuthenticatedPelicanConfigRoute
@@ -1533,6 +1554,7 @@ interface AuthenticatedRouteRouteChildren {
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSystemSettingsRouteRoute:
     AuthenticatedSystemSettingsRouteRouteWithChildren,
+  AuthenticatedChannelStatusConfigRoute: AuthenticatedChannelStatusConfigRoute,
   AuthenticatedChat2linkRoute: AuthenticatedChat2linkRoute,
   AuthenticatedPelicanRoute: AuthenticatedPelicanRoute,
   AuthenticatedPelicanConfigRoute: AuthenticatedPelicanConfigRoute,

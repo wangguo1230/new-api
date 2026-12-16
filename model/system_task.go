@@ -27,6 +27,7 @@ const (
 	SystemTaskTypeChannelBalance   = "channel_balance"
 	SystemTaskTypeChannelReconcile = "channel_reconcile_snapshot"
 	SystemTaskTypePelicanTest      = "pelican_test"
+	SystemTaskTypeChannelProbe     = "channel_status_probe"
 	SystemTaskTypeCleanup          = "system_task_cleanup"
 
 	systemTaskCleanupBatchSize = 500

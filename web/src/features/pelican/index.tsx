@@ -21,6 +21,7 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
 import { PelicanArtwork } from './artwork'
+import { formatDateTime, formatDuration } from './format'
 import {
   latestResult,
   pelicanListResponseSchema,
@@ -50,22 +51,6 @@ function usePelicanGroups() {
     retry: false,
     meta: { errorToast: false },
   })
-}
-
-function formatDateTime(timestamp: number, locale: string): string {
-  if (!timestamp) return '—'
-  return new Intl.DateTimeFormat(locale, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(timestamp * 1000))
-}
-
-function formatDuration(durationMs: number): string {
-  if (durationMs <= 0) return '—'
-  if (durationMs < 1000) return `${durationMs} ms`
-  return `${(durationMs / 1000).toFixed(1)} s`
 }
 
 function nextRunLabel(

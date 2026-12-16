@@ -3,12 +3,18 @@ package controller
 import (
 	"encoding/xml"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestExtractPelicanSVG(t *testing.T) {
@@ -261,4 +267,157 @@ func TestPelicanGroupRunningFlag(t *testing.T) {
 	assert.False(t, pelicanGroupRunning(group))
 	assert.True(t, acquirePelicanGroup(group), "the group is free again after release")
 	releasePelicanGroup(group)
+}
+
+// Historical artwork stays visible when a model is no longer selected for the
+// pelican test, but a model removed from the channel itself is dropped.
+func TestBuildPelicanChannelItemKeepsHistoryForAvailableModels(t *testing.T) {
+	channel := &model.Channel{
+		Id:            26,
+		Name:          "GPT Pro",
+		Status:        common.ChannelStatusEnabled,
+		Models:        "gpt-6.3-astra,history-model,other-model",
+		PelicanModels: "gpt-6.3-astra,other-model,offline-selected",
+	}
+	resultsByChannel := map[int]map[string][]pelicanResultItem{
+		26: {
+			"gpt-6.3-astra": {{Id: 1}},
+			"history-model": {{Id: 2}},
+			"offline-model": {{Id: 3}},
+		},
+	}
+
+	item := buildPelicanChannelItem(channel, resultsByChannel)
+
+	require.Len(t, item.Models, 3)
+	assert.Equal(t, "gpt-6.3-astra", item.Models[0].Name)
+	require.Len(t, item.Models[0].Results, 1)
+	assert.Equal(t, "other-model", item.Models[1].Name)
+	assert.Empty(t, item.Models[1].Results)
+	assert.Equal(t, "history-model", item.Models[2].Name)
+	require.Len(t, item.Models[2].Results, 1)
+}
+
+// A channel whose pelican models were all unchecked still shows its history
+// while those models remain available on the channel.
+func TestBuildPelicanChannelItemKeepsHistoryWithoutSelection(t *testing.T) {
+	channel := &model.Channel{
+		Id:     26,
+		Name:   "GPT Pro",
+		Status: common.ChannelStatusEnabled,
+		Models: "gpt-6.3-astra",
+	}
+	resultsByChannel := map[int]map[string][]pelicanResultItem{
+		26: {"gpt-6.3-astra": {{Id: 1}}},
+	}
+
+	item := buildPelicanChannelItem(channel, resultsByChannel)
+
+	require.Len(t, item.Models, 1)
+	assert.Equal(t, "gpt-6.3-astra", item.Models[0].Name)
+	require.Len(t, item.Models[0].Results, 1)
+}
+
+func findOverviewModel(t *testing.T, item pelicanOverviewChannel, name string) pelicanOverviewModel {
+	t.Helper()
+	for _, candidate := range item.Models {
+		if candidate.Name == name {
+			return candidate
+		}
+	}
+	require.FailNowf(t, "model not found", "model %s is missing from overview", name)
+	return pelicanOverviewModel{}
+}
+
+// The overview must explain why each model is shown or hidden on the artwork
+// page, using the same rules as the public list endpoint.
+func TestBuildPelicanOverviewChannelReasons(t *testing.T) {
+	channel := &model.Channel{
+		Id:            7,
+		Name:          "GPT Pro",
+		Status:        common.ChannelStatusEnabled,
+		Models:        "selected,history,offline-history",
+		PelicanModels: "selected,stale-selected",
+	}
+	byModel := map[string][]pelicanResultItem{
+		"selected":        {{Id: 1, Status: model.PelicanStatusSuccess}},
+		"history":         {{Id: 2, Status: model.PelicanStatusFailed}},
+		"offline-history": {{Id: 3, Status: model.PelicanStatusSuccess}},
+	}
+
+	item := buildPelicanOverviewChannel(true, channel, byModel)
+
+	selected := findOverviewModel(t, item, "selected")
+	assert.True(t, selected.Selected)
+	assert.True(t, selected.Available)
+	assert.True(t, selected.Visible)
+	assert.Equal(t, "visible", selected.Reason)
+	assert.Equal(t, 1, selected.ResultCount)
+	require.NotNil(t, selected.Latest)
+	assert.Equal(t, int64(1), selected.Latest.Id)
+
+	history := findOverviewModel(t, item, "history")
+	assert.False(t, history.Selected)
+	assert.True(t, history.Visible)
+	assert.Equal(t, "history_only", history.Reason)
+
+	stale := findOverviewModel(t, item, "stale-selected")
+	assert.True(t, stale.Selected)
+	assert.False(t, stale.Available)
+	assert.False(t, stale.Visible)
+	assert.Equal(t, "model_unavailable", stale.Reason)
+
+	offlineHistory := findOverviewModel(t, item, "offline-history")
+	assert.False(t, offlineHistory.Selected)
+	assert.True(t, offlineHistory.Available)
+	assert.True(t, offlineHistory.Visible)
+	assert.Equal(t, "history_only", offlineHistory.Reason)
+	assert.Equal(t, 3, item.ResultCount)
+
+	disabledGroup := findOverviewModel(t, buildPelicanOverviewChannel(false, channel, byModel), "selected")
+	assert.False(t, disabledGroup.Visible)
+	assert.Equal(t, "group_disabled", disabledGroup.Reason)
+
+	disabledChannel := *channel
+	disabledChannel.Status = common.ChannelStatusManuallyDisabled
+	channelDisabled := findOverviewModel(t, buildPelicanOverviewChannel(true, &disabledChannel, byModel), "selected")
+	assert.True(t, channelDisabled.Visible)
+	assert.Equal(t, "channel_disabled", channelDisabled.Reason)
+}
+
+// Clearing history must remove records of disabled channels only, leaving an
+// enabled channel's artwork untouched.
+func TestClearPelicanHistoryDeletesOnlyDisabledChannels(t *testing.T) {
+	previousDB := model.DB
+	previousRedis := common.RedisEnabled
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.PelicanArtwork{}, &model.AuditLog{}, &model.User{}))
+	model.DB = db
+	common.RedisEnabled = false
+	t.Cleanup(func() {
+		model.DB = previousDB
+		common.RedisEnabled = previousRedis
+	})
+
+	enabled := &model.Channel{Name: "enabled", Status: common.ChannelStatusEnabled, Models: "m", PelicanModels: "m", Group: "default"}
+	disabled := &model.Channel{Name: "disabled", Status: common.ChannelStatusManuallyDisabled, Models: "m", PelicanModels: "m", Group: "default"}
+	require.NoError(t, db.Create(enabled).Error)
+	require.NoError(t, db.Create(disabled).Error)
+	require.NoError(t, db.Create(&model.PelicanArtwork{ChannelId: enabled.Id, ModelName: "m", Status: model.PelicanStatusSuccess}).Error)
+	require.NoError(t, db.Create(&model.PelicanArtwork{ChannelId: disabled.Id, ModelName: "m", Status: model.PelicanStatusSuccess}).Error)
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/channel/pelican/history/clear", strings.NewReader(`{}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	ClearPelicanHistory(c)
+
+	assert.Equal(t, http.StatusOK, recorder.Code)
+	assert.Contains(t, recorder.Body.String(), `"deleted":1`)
+	var enabledCount, disabledCount int64
+	require.NoError(t, db.Model(&model.PelicanArtwork{}).Where("channel_id = ?", enabled.Id).Count(&enabledCount).Error)
+	require.NoError(t, db.Model(&model.PelicanArtwork{}).Where("channel_id = ?", disabled.Id).Count(&disabledCount).Error)
+	assert.Equal(t, int64(1), enabledCount)
+	assert.Equal(t, int64(0), disabledCount)
 }

@@ -86,6 +86,80 @@ export const pelicanConfigResponseSchema = z.object({
   }),
 })
 
+export const pelicanOverviewReasonSchema = z
+  .enum([
+    'visible',
+    'history_only',
+    'pending',
+    'channel_disabled',
+    'group_disabled',
+    'model_unavailable',
+    'no_results',
+  ])
+  .catch('visible')
+
+export const pelicanOverviewModelSchema = z.object({
+  name: z.string(),
+  selected: z.boolean().catch(false),
+  available: z.boolean().catch(false),
+  visible: z.boolean().catch(false),
+  reason: pelicanOverviewReasonSchema,
+  result_count: z.number().catch(0),
+  latest: pelicanResultSchema.nullable().catch(null),
+})
+
+export const pelicanOverviewChannelSchema = z.object({
+  id: z.number(),
+  name: z.string(),
+  status: z.number().catch(0),
+  removed: z.boolean().catch(false),
+  result_count: z.number().catch(0),
+  models: z.array(pelicanOverviewModelSchema).catch([]),
+})
+
+export const pelicanOverviewGroupSchema = z.object({
+  group: z.string(),
+  enabled: z.boolean().catch(false),
+  interval_minutes: z.number().catch(PELICAN_DEFAULT_INTERVAL),
+  next_at: z.number().catch(0),
+  running: z.boolean().catch(false),
+  channels: z.array(pelicanOverviewChannelSchema).catch([]),
+})
+
+export const pelicanOverviewSummarySchema = z.object({
+  groups: z.number().catch(0),
+  enabled_groups: z.number().catch(0),
+  channels: z.number().catch(0),
+  enabled_channels: z.number().catch(0),
+  disabled_channels: z.number().catch(0),
+  results: z.number().catch(0),
+  disabled_channel_results: z.number().catch(0),
+})
+
+export const pelicanOverviewResponseSchema = z.object({
+  success: z.literal(true),
+  data: z.object({
+    groups: z.array(pelicanOverviewGroupSchema).catch([]),
+    summary: pelicanOverviewSummarySchema.catch({
+      groups: 0,
+      enabled_groups: 0,
+      channels: 0,
+      enabled_channels: 0,
+      disabled_channels: 0,
+      results: 0,
+      disabled_channel_results: 0,
+    }),
+  }),
+})
+
+export const pelicanHistoryClearResponseSchema = z.object({
+  success: z.literal(true),
+  data: z.object({
+    deleted: z.number().catch(0),
+    channels: z.number().catch(0),
+  }),
+})
+
 export type PelicanResult = z.infer<typeof pelicanResultSchema>
 export type PelicanModel = z.infer<typeof pelicanModelSchema>
 export type PelicanChannel = z.infer<typeof pelicanChannelSchema>
@@ -95,6 +169,14 @@ export type PelicanConfigGroup = z.infer<typeof pelicanConfigGroupSchema>
 export type PelicanAdmin = z.infer<typeof pelicanAdminSchema>
 export type PelicanNotify = z.infer<typeof pelicanNotifySchema>
 export type PelicanConfig = z.infer<typeof pelicanConfigResponseSchema>['data']
+export type PelicanOverviewReason = z.infer<typeof pelicanOverviewReasonSchema>
+export type PelicanOverviewModel = z.infer<typeof pelicanOverviewModelSchema>
+export type PelicanOverviewChannel = z.infer<
+  typeof pelicanOverviewChannelSchema
+>
+export type PelicanOverviewGroup = z.infer<typeof pelicanOverviewGroupSchema>
+export type PelicanOverviewSummary = z.infer<typeof pelicanOverviewSummarySchema>
+export type PelicanOverview = z.infer<typeof pelicanOverviewResponseSchema>['data']
 
 export function latestResult(model: PelicanModel): PelicanResult | null {
   return model.results[0] ?? null

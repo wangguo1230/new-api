@@ -1,7 +1,6 @@
 package operation_setting
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"strconv"
@@ -11,11 +10,10 @@ import (
 )
 
 type MonitorSetting struct {
-	AutoTestChannelEnabled bool     `json:"auto_test_channel_enabled"`
-	AutoTestChannelMinutes float64  `json:"auto_test_channel_minutes"`
-	ChannelTestMode        string   `json:"channel_test_mode"`
-	ChannelTestConcurrency int      `json:"channel_test_concurrency"`
-	MonitoredGroups        []string `json:"monitored_groups"`
+	AutoTestChannelEnabled bool    `json:"auto_test_channel_enabled"`
+	AutoTestChannelMinutes float64 `json:"auto_test_channel_minutes"`
+	ChannelTestMode        string  `json:"channel_test_mode"`
+	ChannelTestConcurrency int     `json:"channel_test_concurrency"`
 }
 
 const (
@@ -34,7 +32,6 @@ var monitorSetting = MonitorSetting{
 	AutoTestChannelMinutes: 10,
 	ChannelTestMode:        ChannelTestModeScheduledAll,
 	ChannelTestConcurrency: DefaultChannelTestConcurrency,
-	MonitoredGroups:        []string{},
 }
 
 func init() {
@@ -63,7 +60,6 @@ func GetMonitorSetting() *MonitorSetting {
 		monitorSetting.ChannelTestMode = ChannelTestModeScheduledAll
 	}
 	monitorSetting.ChannelTestConcurrency = NormalizeChannelTestConcurrency(monitorSetting.ChannelTestConcurrency)
-	monitorSetting.MonitoredGroups = NormalizeMonitoredGroups(monitorSetting.MonitoredGroups)
 	return &monitorSetting
 }
 
@@ -83,15 +79,6 @@ func NormalizeMonitoredGroups(groups []string) []string {
 		normalized = append(normalized, name)
 	}
 	return normalized
-}
-
-// ParseMonitoredGroups validates a JSON string array option value.
-func ParseMonitoredGroups(value string) ([]string, error) {
-	var groups []string
-	if err := json.Unmarshal([]byte(value), &groups); err != nil {
-		return nil, fmt.Errorf("monitored groups must be a JSON array of strings")
-	}
-	return NormalizeMonitoredGroups(groups), nil
 }
 
 func NormalizeChannelTestConcurrency(concurrency int) int {

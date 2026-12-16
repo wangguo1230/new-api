@@ -891,12 +891,7 @@ func GetPublicChannelStatus(c *gin.Context) {
 	if parsed, err := strconv.Atoi(c.Query("days")); err == nil {
 		days = model.NormalizeChannelStatusDays(parsed)
 	}
-	data, err := model.PublicChannelStatuses(c.Request.Context(), time.Now(), days)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Channel status unavailable"})
-		return
-	}
-	availableGroups, err := model.AvailableChannelGroups(c.Request.Context())
+	data, err := model.PublicGroupStatuses(c.Request.Context(), time.Now(), days)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Channel status unavailable"})
 		return
@@ -904,8 +899,7 @@ func GetPublicChannelStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success":          true,
 		"days":             days,
-		"monitored_groups": model.MonitoredChannelGroups(),
-		"available_groups": availableGroups,
+		"monitored_groups": model.MonitoredChannelStatusGroups(),
 		"data":             data,
 	})
 }

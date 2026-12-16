@@ -35,7 +35,6 @@ export type HealthSettings = {
     | 'scheduled_all'
     | 'auto_ban_only'
     | 'passive_recovery'
-  'monitor_setting.monitored_groups': string[]
 }
 export type RequestPolicySettings = RetrySettings &
   HealthSettings &
@@ -54,7 +53,6 @@ export const defaultRequestPolicySettings: RequestPolicySettings = {
   'monitor_setting.auto_test_channel_minutes': 10,
   'monitor_setting.channel_test_concurrency': 1,
   'monitor_setting.channel_test_mode': 'scheduled_all',
-  'monitor_setting.monitored_groups': [],
   'channel_affinity_setting.enabled': false,
   'channel_affinity_setting.session_mode': '',
   'channel_affinity_setting.switch_on_success': true,
