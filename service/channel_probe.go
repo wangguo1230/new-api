@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	channelProbeRequestTimeout = 30 * time.Second
-	channelProbeMaxBodyBytes   = 64 * 1024
+	channelProbeRequestTimeout  = 30 * time.Second
+	channelProbeMaxBodyBytes    = 64 * 1024
+	channelProbeMaxDetailLength = 8000
 )
 
 type channelProbeChatResponse struct {
@@ -27,15 +28,12 @@ type channelProbeChatResponse struct {
 		CompletionTokens int `json:"completion_tokens"`
 		TotalTokens      int `json:"total_tokens"`
 	} `json:"usage"`
-	Error *struct {
-		Message string `json:"message"`
-	} `json:"error"`
+	Choices []struct{} `json:"choices"`
+	Error   *struct{}  `json:"error"`
 }
 
-// RunChannelProbe probes every configured group once: find an API key for the
-// group, pick the group's cheapest chat model and send one minimal chat request
-// through the local gateway so the round-trip latency and token usage can be
-// recorded.
+// RunChannelProbe tries eligible chat models in ascending price order,
+// stopping at the first success and saving one result per group.
 func RunChannelProbe(ctx context.Context, trigger string) (map[string]any, error) {
 	setting := operation_setting.GetChannelStatusSetting()
 	summary := map[string]any{
@@ -58,7 +56,8 @@ func RunChannelProbe(ctx context.Context, trigger string) (map[string]any, error
 		if err := ctx.Err(); err != nil {
 			return summary, err
 		}
-		if probeChannelGroup(ctx, client, baseURL, group, trigger) {
+		models := model.CheapestModelsForGroup(group)
+		if probeChannelGroup(ctx, client, baseURL, group, trigger, models) {
 			summary["succeeded"] = summary["succeeded"].(int) + 1
 		} else {
 			summary["failed"] = summary["failed"].(int) + 1
@@ -75,56 +74,68 @@ func channelProbeBaseURL() string {
 	return "http://127.0.0.1:" + port
 }
 
-func probeChannelGroup(ctx context.Context, client *http.Client, baseURL, group, trigger string) bool {
+func probeChannelGroup(ctx context.Context, client *http.Client, baseURL, group, trigger string, models []string) bool {
 	entry := &model.ChannelProbeLog{GroupName: group, Trigger: trigger}
-	models := model.CheapestModelsForGroup(group)
 	if len(models) == 0 {
 		entry.ErrorMessage = "no available chat model for group"
 		saveProbeLog(entry)
 		return false
 	}
 
-	var token *model.Token
-	var modelName string
-	for _, candidate := range models {
-		found, err := model.FindProbeTokenForGroup(group, candidate)
-		if err != nil {
-			continue
+	var failures strings.Builder
+	for i, candidate := range models {
+		if ctx.Err() != nil {
+			entry.ErrorMessage = "probe cancelled"
+			break
 		}
-		token = found
-		modelName = candidate
-		break
+		// A failed attempt must not carry its token or usage into the next model.
+		entry = &model.ChannelProbeLog{
+			GroupName: group, Trigger: trigger, Model: candidate,
+			AttemptCount: i + 1, Fallback: i > 0,
+		}
+		token, err := model.FindProbeTokenForGroup(group, candidate)
+		if err != nil {
+			entry.ErrorMessage = "no eligible root-owned channel-probe token for group"
+		} else {
+			entry.TokenId = token.Id
+			entry.TokenName = token.Name
+			entry.ApiKey = "sk-" + token.GetMaskedKey()
+			executeChannelProbeRequest(ctx, client, baseURL, token, entry)
+		}
+		if entry.Success {
+			break
+		}
+		if failures.Len() < channelProbeMaxDetailLength {
+			fmt.Fprintf(&failures, "#%d model=%q status=%d latency=%dms error=%s\n",
+				entry.AttemptCount, candidate, entry.StatusCode, entry.LatencyMs, entry.ErrorMessage)
+		}
 	}
-	if token == nil {
-		entry.Model = models[0]
-		entry.ErrorMessage = "no eligible root-owned channel-probe token for group"
-		saveProbeLog(entry)
-		return false
+	entry.FailedAttempts = truncateProbeText(failures.String(), channelProbeMaxDetailLength)
+	if !entry.Success && entry.Fallback && ctx.Err() == nil {
+		entry.ErrorMessage = fmt.Sprintf("all %d candidate models failed; last model %s: %s",
+			entry.AttemptCount, entry.Model, entry.ErrorMessage)
 	}
+	saveProbeLog(entry)
+	return entry.Success
+}
 
-	entry.Model = modelName
-	entry.TokenId = token.Id
-	entry.TokenName = token.Name
-	entry.ApiKey = "sk-" + token.GetMaskedKey()
-
+func executeChannelProbeRequest(ctx context.Context, client *http.Client, baseURL string, token *model.Token, entry *model.ChannelProbeLog) {
 	reqBody, err := common.Marshal(map[string]any{
-		"model":      modelName,
+		"model":      entry.Model,
 		"messages":   []map[string]string{{"role": "user", "content": "ping"}},
 		"max_tokens": 1,
 		"stream":     false,
 	})
 	if err != nil {
 		entry.ErrorMessage = "could not encode probe request"
-		saveProbeLog(entry)
-		return false
+		return
 	}
 
 	url := strings.TrimRight(baseURL, "/") + "/v1/chat/completions"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(reqBody))
 	if err != nil {
 		entry.ErrorMessage = "could not prepare probe request"
-		saveProbeLog(entry)
-		return false
+		return
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer sk-"+token.GetFullKey())
@@ -134,8 +145,7 @@ func probeChannelGroup(ctx context.Context, client *http.Client, baseURL, group,
 	if err != nil {
 		entry.LatencyMs = time.Since(start).Milliseconds()
 		entry.ErrorMessage = "probe request failed"
-		saveProbeLog(entry)
-		return false
+		return
 	}
 	defer resp.Body.Close()
 
@@ -144,12 +154,11 @@ func probeChannelGroup(ctx context.Context, client *http.Client, baseURL, group,
 	entry.StatusCode = resp.StatusCode
 	if err != nil {
 		entry.ErrorMessage = "could not read probe response"
-		saveProbeLog(entry)
-		return false
+		return
 	}
 
 	var parsed channelProbeChatResponse
-	parseErr := common.DecodeJson(bytes.NewReader(body), &parsed)
+	parseErr := common.Unmarshal(body, &parsed)
 	if parsed.Usage != nil {
 		entry.PromptTokens = parsed.Usage.PromptTokens
 		entry.CompletionTokens = parsed.Usage.CompletionTokens
@@ -161,26 +170,30 @@ func probeChannelGroup(ctx context.Context, client *http.Client, baseURL, group,
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		// Response bodies can contain echoed authorization data.
 		entry.ErrorMessage = fmt.Sprintf("probe returned HTTP %d", resp.StatusCode)
-		saveProbeLog(entry)
-		return false
+		return
 	}
-	if parsed.Error != nil && parsed.Error.Message != "" {
+	if parsed.Error != nil {
 		entry.ErrorMessage = "probe returned an API error"
-		saveProbeLog(entry)
-		return false
+		return
 	}
-	if parseErr != nil {
+	if parseErr != nil || len(parsed.Choices) == 0 {
 		entry.ErrorMessage = "invalid probe response"
-		saveProbeLog(entry)
-		return false
+		return
 	}
 	entry.Success = true
-	saveProbeLog(entry)
-	return true
 }
 
 func saveProbeLog(entry *model.ChannelProbeLog) {
 	if err := model.SaveChannelProbeLog(entry); err != nil {
 		common.SysError(common.LogText("failed to save channel probe log: %v", err))
 	}
+}
+
+func truncateProbeText(message string, limit int) string {
+	message = strings.TrimSpace(message)
+	runes := []rune(message)
+	if len(runes) <= limit {
+		return message
+	}
+	return string(runes[:limit])
 }

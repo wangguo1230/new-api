@@ -11,6 +11,7 @@ import { expect, it, vi } from 'vitest'
 import { api } from '@/lib/api'
 
 import { ChannelStatusCard, ChannelStatusPage } from '..'
+import { ProbeErrorCell } from '../config'
 
 function renderPage() {
   return render(
@@ -54,28 +55,30 @@ it('shows the latest 60 probe samples in order and preserves zero availability',
   })
   renderPage()
   expect(await screen.findByText('vip')).toBeVisible()
-  expect(screen.getByText('model-a')).toBeVisible()
+  expect(screen.queryByText('model-a')).not.toBeInTheDocument()
   expect(screen.getByText('12')).toBeVisible()
   expect(screen.getByText('ms')).toBeVisible()
   expect(screen.getByText('0')).toBeVisible()
   expect(screen.getByText('%')).toBeVisible()
   const history = within(screen.getByRole('figure'))
-  expect(history.getAllByTitle(/^Healthy · /)).toHaveLength(58)
-  expect(history.getByTitle('Slow · 5,000 ms')).toBeVisible()
+  const bars = [...screen.getByRole('figure').querySelectorAll('rect')]
+  const titles = bars.map((bar) => bar.querySelector('title')?.textContent)
+  expect(bars).toHaveLength(60)
   expect(
-    history.getAllByTitle(/Healthy|Slow|Unhealthy/).at(-1)
-  ).toHaveAttribute('title', 'Unhealthy · 800 ms')
+    titles.filter((title) => title?.startsWith('Healthy · '))
+  ).toHaveLength(58)
+  expect(titles).toContain('Slow · 5,000 ms')
+  expect(titles.at(-1)).toBe('Unhealthy · 800 ms')
   expect(history.getByText('Past')).toBeVisible()
   expect(history.getByText('Now')).toBeVisible()
 })
 
-it('renders healthy, slow and failed samples as equal-height bars', () => {
+it('renders healthy, slow and failed samples as equal-width full-height bars', () => {
   render(
     <ChannelStatusCard
       days={7}
       status={{
         group: 'vip',
-        model: 'model-a',
         status: 'healthy',
         latency_ms: 45,
         availability: 100,
@@ -88,22 +91,37 @@ it('renders healthy, slow and failed samples as equal-height bars', () => {
       }}
     />
   )
-  const bars = within(screen.getByRole('figure')).getAllByTitle(
-    /Healthy|Slow|Unhealthy/
+  const bars = [...screen.getByRole('figure').querySelectorAll('rect')]
+  const sampleBars = bars.filter((bar) =>
+    /^(Healthy|Slow|Unhealthy)/.test(
+      bar.querySelector('title')?.textContent ?? ''
+    )
   )
-  expect(bars).toHaveLength(3)
-  expect(bars[0]).toHaveClass('bg-emerald-500', 'h-full')
-  expect(bars[1]).toHaveClass('bg-amber-400', 'h-full')
-  expect(bars[2]).toHaveClass('bg-rose-500', 'h-full')
+  expect(sampleBars).toHaveLength(3)
+  expect(sampleBars[0]).toHaveClass('fill-emerald-500')
+  expect(sampleBars[1]).toHaveClass('fill-amber-400')
+  expect(sampleBars[2]).toHaveClass('fill-rose-500')
+  expect(bars).toHaveLength(60)
+  expect(new Set(bars.map((bar) => bar.getAttribute('width')))).toEqual(
+    new Set(['1.5'])
+  )
+  expect(new Set(bars.map((bar) => bar.getAttribute('height')))).toEqual(
+    new Set(['16'])
+  )
+  const xs = bars.map((bar) => Number(bar.getAttribute('x')))
+  expect(
+    xs.every(
+      (x, index) => index === 0 || Math.abs(x - xs[index - 1] - 2) < 1e-9
+    )
+  ).toBe(true)
 })
 
-it('keeps a single sample narrow', () => {
+it('fills history before monitoring started with green bars', () => {
   render(
     <ChannelStatusCard
       days={7}
       status={{
         group: 'vip',
-        model: 'model-a',
         status: 'healthy',
         latency_ms: 45,
         availability: 100,
@@ -112,13 +130,40 @@ it('keeps a single sample narrow', () => {
       }}
     />
   )
-  const sample = within(screen.getByRole('figure')).getByTitle(
-    'Healthy · 45 ms'
+  const figure = within(screen.getByRole('figure'))
+  const bars = [...screen.getByRole('figure').querySelectorAll('rect')]
+  expect(bars).toHaveLength(60)
+  const placeholders = bars.filter(
+    (bar) =>
+      bar.querySelector('title')?.textContent === 'Before monitoring started'
   )
-  expect(sample.parentElement).toHaveClass(
-    'grid-cols-[repeat(60,minmax(0,1fr))]'
+  expect(placeholders).toHaveLength(59)
+  expect(placeholders[0]).toHaveClass('fill-emerald-500')
+  expect(bars[59].querySelector('title')).toHaveTextContent('Healthy · 45 ms')
+  expect(figure.getByText('Past')).toBeVisible()
+})
+
+it('opens the full probe error in a popover without stretching the row', async () => {
+  render(
+    <ProbeErrorCell
+      errorMessage='all 2 candidate models failed; last model X: HTTP 502'
+      failedAttempts='#1 model=a status=404 error=not found'
+    />
   )
-  expect(sample.parentElement?.children).toHaveLength(1)
+  const trigger = screen.getByRole('button')
+  const clampedText = within(trigger).getByText(
+    'all 2 candidate models failed; last model X: HTTP 502'
+  )
+  expect(clampedText).toHaveClass('line-clamp-2')
+  expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(trigger)
+  const dialog = await screen.findByRole('dialog')
+  expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  expect(dialog).toHaveTextContent(
+    'all 2 candidate models failed; last model X: HTTP 502'
+  )
+  expect(dialog).toHaveTextContent('#1 model=a status=404 error=not found')
+  expect(clampedText).toHaveClass('line-clamp-2')
 })
 
 it('shows missing measurements without inventing samples', async () => {

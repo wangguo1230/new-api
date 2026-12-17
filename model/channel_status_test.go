@@ -134,6 +134,26 @@ func setChannelStatusSettingForTest(t *testing.T, setting operation_setting.Chan
 	require.True(t, handleConfigUpdate("channel_status_setting.poll_interval_minutes", strconv.Itoa(setting.PollIntervalMinutes)))
 }
 
+func TestPricingSupportsChatSkipsNonChatModels(t *testing.T) {
+	assert.False(t, pricingSupportsChat(Pricing{
+		ModelName:              "text-embedding-3-small",
+		SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeOpenAI},
+	}))
+	assert.False(t, pricingSupportsChat(Pricing{
+		ModelName:              "gpt-image-1",
+		SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeOpenAI},
+	}))
+	assert.False(t, pricingSupportsChat(Pricing{
+		ModelName:              "gpt-5.6-sol",
+		SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeEmbeddings},
+	}))
+	assert.True(t, pricingSupportsChat(Pricing{
+		ModelName:              "gpt-5.6-sol",
+		SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeOpenAI},
+	}))
+	assert.True(t, pricingSupportsChat(Pricing{ModelName: "claude-3-5-haiku"}))
+}
+
 func TestPublicGroupStatusesDatabaseMatrix(t *testing.T) {
 	runChannelDatabaseMatrix(t, "public_group_status_test_", func(t *testing.T, db *gorm.DB) {
 		channels := []Channel{{Name: "A", Group: "default, vip", Status: common.ChannelStatusEnabled}, {Name: "B", Status: common.ChannelStatusAutoDisabled}, {Name: "C", Group: "main", Status: common.ChannelStatusEnabled}}
@@ -161,7 +181,12 @@ func TestPublicGroupStatusesDatabaseMatrix(t *testing.T) {
 		require.Len(t, data, 3)
 		assert.Equal(t, "vip", data[0].Group)
 		assert.Equal(t, ChannelProbeStatusUnhealthy, data[0].Status)
-		assert.Equal(t, "cheap-model", data[0].Model)
+		body, err := common.Marshal(data)
+		require.NoError(t, err)
+		assert.NotContains(t, string(body), `"model":`)
+		assert.NotContains(t, string(body), "cheap-model")
+		assert.NotContains(t, string(body), `"failed_attempts":`)
+		assert.NotContains(t, string(body), `"api_key":`)
 		require.NotNil(t, data[0].Availability)
 		assert.InDelta(t, 6000.0/61, *data[0].Availability, 1e-9)
 		require.NotNil(t, data[0].LatencyMs)

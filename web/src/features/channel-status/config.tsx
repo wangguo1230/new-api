@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
+import { CopyButton } from '@/components/copy-button'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
 import { Button } from '@/components/ui/button'
@@ -18,6 +19,12 @@ import {
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
 import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
@@ -48,6 +55,9 @@ const probeLogSchema = z.object({
   completion_tokens: z.number().catch(0),
   total_tokens: z.number().catch(0),
   error_message: z.string().nullish().catch(''),
+  attempt_count: z.number().catch(0),
+  fallback: z.boolean().catch(false),
+  failed_attempts: z.string().nullish().catch(''),
   trigger: z.string().nullish().catch(''),
 })
 
@@ -106,6 +116,65 @@ function parseSnapshot(raw: string | null | undefined): ConfigSnapshot | null {
 function formatDateTime(timestamp: number, locale?: string): string {
   if (!timestamp) return '—'
   return new Date(timestamp * 1000).toLocaleString(locale)
+}
+
+export function ProbeErrorCell(props: {
+  errorMessage?: string | null
+  failedAttempts?: string | null
+}) {
+  const { t } = useTranslation()
+  const errorMessage = props.errorMessage ?? ''
+  const failedAttempts = props.failedAttempts ?? ''
+  if (!errorMessage && !failedAttempts) {
+    return <span className='text-muted-foreground'>—</span>
+  }
+  const copyText = [errorMessage, failedAttempts].filter(Boolean).join('\n')
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={<Button type='button' variant='ghost' />}
+        className='block h-auto w-full cursor-pointer space-y-1 p-0 text-left font-normal whitespace-normal'
+        title={t('Click to view full log')}
+      >
+        {errorMessage ? (
+          <span className='line-clamp-2 break-all whitespace-pre-wrap text-rose-600'>
+            {errorMessage}
+          </span>
+        ) : null}
+        {failedAttempts ? (
+          <span className='text-muted-foreground line-clamp-2 break-all whitespace-pre-wrap'>
+            {failedAttempts}
+          </span>
+        ) : null}
+      </PopoverTrigger>
+      <PopoverContent
+        role='dialog'
+        align='start'
+        collisionPadding={16}
+        className='max-h-80 w-[min(42rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] overflow-auto'
+      >
+        <div className='flex items-center justify-between gap-2'>
+          <PopoverTitle>{t('Probe error details')}</PopoverTitle>
+          <CopyButton
+            value={copyText}
+            size='sm'
+            variant='outline'
+            tooltip={t('Copy to clipboard')}
+          />
+        </div>
+        {errorMessage ? (
+          <p className='m-0 break-all whitespace-pre-wrap text-rose-600 select-text'>
+            {errorMessage}
+          </p>
+        ) : null}
+        {failedAttempts ? (
+          <pre className='text-muted-foreground m-0 break-all whitespace-pre-wrap select-text'>
+            {failedAttempts}
+          </pre>
+        ) : null}
+      </PopoverContent>
+    </Popover>
+  )
 }
 
 function SnapshotView({ raw }: { raw: string | null | undefined }) {
@@ -255,27 +324,19 @@ export function ChannelStatusConfigPage() {
   const configLogs = configLogsQuery.data ?? []
 
   return (
-    <div className='mx-auto w-full max-w-6xl space-y-6 py-6 sm:py-8'>
+    <div className='w-full space-y-6 py-4'>
       <header className='border-b border-slate-200/70 pb-6 dark:border-white/10'>
         <h1 className='text-2xl font-semibold tracking-tight'>
           {t('Channel status settings')}
         </h1>
         <p className='text-muted-foreground mt-1 max-w-3xl text-sm leading-relaxed'>
           {t(
-            'Configure which groups are probed, the polling interval, and review probe and configuration logs.'
+            'For each group, create a root-owned API key named channel-probe. Probes try eligible chat models from lowest to highest price until one succeeds. Each attempt may incur charges.'
           )}
         </p>
       </header>
 
       <Card>
-        <CardHeader>
-          <CardTitle>{t('Channel status configuration')}</CardTitle>
-          <CardDescription>
-            {t(
-              'For each group, create a root-owned API key named channel-probe. Each probe sends one billable request to the lowest-priced eligible chat model.'
-            )}
-          </CardDescription>
-        </CardHeader>
         <CardContent className='space-y-5'>
           <div className='flex items-center justify-between gap-4'>
             <div>
@@ -423,21 +484,33 @@ export function ChannelStatusConfigPage() {
                         {log.model || '—'}
                       </td>
                       <td className='py-2 pr-3'>
-                        <span
-                          className={cn(
-                            'rounded-full px-2 py-0.5 text-xs font-medium',
-                            log.success
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-rose-50 text-rose-700'
+                        <div className='flex flex-wrap items-center gap-1'>
+                          <span
+                            className={cn(
+                              'rounded-full px-2 py-0.5 text-xs font-medium',
+                              log.success
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-rose-50 text-rose-700'
+                            )}
+                            title={
+                              log.status_code
+                                ? `HTTP ${log.status_code}`
+                                : undefined
+                            }
+                          >
+                            {log.success ? t('Success') : t('Failed')}
+                          </span>
+                          {log.fallback && (
+                            <span
+                              className='rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700'
+                              title={t('Tried {{count}} models', {
+                                count: log.attempt_count,
+                              })}
+                            >
+                              {t('Fallback')}
+                            </span>
                           )}
-                          title={
-                            log.status_code
-                              ? `HTTP ${log.status_code}`
-                              : undefined
-                          }
-                        >
-                          {log.success ? t('Success') : t('Failed')}
-                        </span>
+                        </div>
                       </td>
                       <td className='py-2 pr-3 tabular-nums'>
                         {log.latency_ms}
@@ -453,11 +526,11 @@ export function ChannelStatusConfigPage() {
                           ? t('Manual')
                           : t('Scheduled')}
                       </td>
-                      <td
-                        className='text-muted-foreground max-w-64 truncate py-2 text-xs'
-                        title={log.error_message || undefined}
-                      >
-                        {log.error_message || '—'}
+                      <td className='max-w-72 py-2 align-top text-xs'>
+                        <ProbeErrorCell
+                          errorMessage={log.error_message}
+                          failedAttempts={log.failed_attempts}
+                        />
                       </td>
                     </tr>
                   ))}
