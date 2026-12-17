@@ -8104,6 +8104,10 @@
     "Could not load channel status settings": "Could not load channel status settings",
     "Channel status settings": "Channel status settings",
     "Configure which groups are probed, the polling interval, and review probe and configuration logs.": "Configure which groups are probed, the polling interval, and review probe and configuration logs.",
+    "Configure which groups are probed and the polling interval, and review probe and configuration logs. Each probe uses an API key matching the group and the cheapest chat model in that group, then sends one request to measure latency.": "Configure which groups are probed and the polling interval, and review probe and configuration logs. Each probe uses an API key matching the group and the cheapest chat model in that group, then sends one request to measure latency.",
+    "Click to expand or collapse": "Click to expand or collapse",
+    "Click to view full log": "Click to view full log",
+    "Probe error details": "Probe error details",
     "Channel status configuration": "Channel status configuration",
     "Each probe uses an API key matching the group and the cheapest chat model in that group, then sends one request to measure latency.": "Each probe uses an API key matching the group and the cheapest chat model in that group, then sends one request to measure latency.",
     "Enable monitoring": "Enable monitoring",
@@ -8163,6 +8167,8 @@
     "No enabled channels to show in this group.": "No enabled channels to show in this group.",
     "No groups match the current filters.": "No groups match the current filters.",
     "Channel disabled": "Channel disabled",
-    "No results match the current filter.": "No results match the current filter."
+    "No results match the current filter.": "No results match the current filter.",
+    "Tried {{count}} models": "Tried {{count}} models",
+    "Before monitoring started": "Before monitoring started"
   }
 }

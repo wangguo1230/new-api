@@ -27,7 +27,6 @@ const sample = z.object({
 
 const groupStatus = z.object({
   group: z.string(),
-  model: z.string().nullish().catch(null),
   status: z
     .enum(['healthy', 'degraded', 'unhealthy', 'unknown'])
     .catch('unknown'),
@@ -44,6 +43,7 @@ const response = z.object({
   data: z.array(groupStatus),
 })
 
+type GroupSample = z.infer<typeof sample>
 type GroupStatus = z.infer<typeof groupStatus>
 
 const STATUS_TONES = {
@@ -61,9 +61,9 @@ const STATUS_ICON_TONES = {
 } as const
 
 const SAMPLE_TONES = {
-  healthy: 'bg-emerald-500',
-  degraded: 'bg-amber-400',
-  unhealthy: 'bg-rose-500',
+  healthy: 'fill-emerald-500',
+  degraded: 'fill-amber-400',
+  unhealthy: 'fill-rose-500',
 } as const
 
 function Stat(props: {
@@ -104,6 +104,11 @@ export function ChannelStatusCard(props: {
     unknown: t('Unknown'),
   }
   const recent = item.history?.slice(-60) ?? []
+  const placeholderCount = recent.length > 0 ? 60 - recent.length : 0
+  const chartSamples: Array<GroupSample | null> = [
+    ...Array<null>(placeholderCount).fill(null),
+    ...recent,
+  ]
   const lastProbed = item.last_probed_at
     ? new Date(item.last_probed_at * 1000).toLocaleString(locale)
     : '—'
@@ -131,9 +136,6 @@ export function ChannelStatusCard(props: {
               {labels[item.status]}
             </span>
           </div>
-          <p className='text-muted-foreground mt-1 truncate font-mono text-xs'>
-            {item.model || '—'}
-          </p>
         </div>
       </header>
       <div className='grid grid-cols-2 gap-2'>
@@ -170,30 +172,46 @@ export function ChannelStatusCard(props: {
         <figcaption className='text-muted-foreground mb-2 flex items-center justify-between text-xs'>
           <span>{t('Last 60 probes · oldest first')}</span>
         </figcaption>
-        {recent.length ? (
+        {chartSamples.length ? (
           <>
-            <div className='grid h-4 grid-cols-[repeat(60,minmax(0,1fr))] items-end gap-px'>
-              {recent.map((entry, index) => {
-                let state: keyof typeof SAMPLE_TONES = 'healthy'
-                if (!entry.succeeded) {
-                  state = 'unhealthy'
-                } else if ((entry.latency_ms ?? 0) > SLOW_LATENCY_MS) {
-                  state = 'degraded'
-                }
-                const detail =
-                  entry.latency_ms == null
-                    ? labels[state]
-                    : `${labels[state]} · ${formatNumber(entry.latency_ms, locale)} ms`
-                return (
-                  <span
-                    // These fixed chart positions have no sample IDs in the API.
-                    // oxlint-disable-next-line react/no-array-index-key
-                    key={index}
-                    title={detail}
-                    className={cn('h-full rounded-[2px]', SAMPLE_TONES[state])}
-                  />
-                )
-              })}
+            <div className='h-4 w-full'>
+              <svg
+                viewBox='0 0 120 16'
+                preserveAspectRatio='none'
+                aria-hidden='true'
+                className='block h-full w-full'
+              >
+                {chartSamples.map((entry, index) => {
+                  let state: keyof typeof SAMPLE_TONES = 'healthy'
+                  let detail = t('Before monitoring started')
+                  if (entry) {
+                    if (!entry.succeeded) {
+                      state = 'unhealthy'
+                    } else if ((entry.latency_ms ?? 0) > SLOW_LATENCY_MS) {
+                      state = 'degraded'
+                    }
+                    detail =
+                      entry.latency_ms == null
+                        ? labels[state]
+                        : `${labels[state]} · ${formatNumber(entry.latency_ms, locale)} ms`
+                  }
+                  return (
+                    <rect
+                      // These fixed chart positions have no sample IDs in the API.
+                      // oxlint-disable-next-line react/no-array-index-key
+                      key={index}
+                      x={index * 2 + 0.25}
+                      y={0}
+                      width={1.5}
+                      height={16}
+                      rx={0.5}
+                      className={SAMPLE_TONES[state]}
+                    >
+                      <title>{detail}</title>
+                    </rect>
+                  )
+                })}
+              </svg>
             </div>
             <div className='text-muted-foreground mt-1 flex justify-between text-[10px] tracking-widest uppercase'>
               <span>{t('Past')}</span>
@@ -248,7 +266,7 @@ export function ChannelStatusPage() {
   const groups = query.data?.data ?? []
 
   return (
-    <section className='min-h-full px-3 py-5 sm:px-5'>
+    <section className='min-h-full py-4'>
       <header className='mb-4'>
         <h1 className='sr-only'>{t('Channel status')}</h1>
         <div className='flex flex-wrap items-center justify-end gap-1.5'>

@@ -8104,6 +8104,10 @@
     "Could not load channel status settings": "Не удалось загрузить настройки состояния каналов",
     "Channel status settings": "Настройки состояния каналов",
     "Configure which groups are probed, the polling interval, and review probe and configuration logs.": "Настройте группы для проверки и интервал опроса, а также просматривайте журналы проверок и изменений конфигурации.",
+    "Configure which groups are probed and the polling interval, and review probe and configuration logs. Each probe uses an API key matching the group and the cheapest chat model in that group, then sends one request to measure latency.": "Настройте группы для проверки и интервал опроса, а также просматривайте журналы проверок и изменений конфигурации. Каждая проверка использует API-ключ, соответствующий группе, и самую дешёвую чат-модель этой группы, затем отправляет один запрос для измерения задержки.",
+    "Click to expand or collapse": "Нажмите, чтобы развернуть или свернуть",
+    "Click to view full log": "Нажмите, чтобы открыть полный журнал",
+    "Probe error details": "Детали ошибки проверки",
     "Channel status configuration": "Конфигурация состояния каналов",
     "Each probe uses an API key matching the group and the cheapest chat model in that group, then sends one request to measure latency.": "Каждая проверка использует API-ключ, соответствующий группе, и самую дешёвую чат-модель этой группы, затем отправляет один запрос для измерения задержки.",
     "Enable monitoring": "Включить мониторинг",
@@ -8163,6 +8167,8 @@
     "No enabled channels to show in this group.": "No enabled channels to show in this group.",
     "No groups match the current filters.": "No groups match the current filters.",
     "Channel disabled": "Channel disabled",
-    "No results match the current filter.": "No results match the current filter."
+    "No results match the current filter.": "No results match the current filter.",
+    "Tried {{count}} models": "Попробовано моделей: {{count}}",
+    "Before monitoring started": "До начала мониторинга"
   }
 }

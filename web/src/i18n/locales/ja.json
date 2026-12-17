@@ -8104,6 +8104,10 @@
     "Could not load channel status settings": "チャネル状態設定を読み込めませんでした",
     "Channel status settings": "チャネル状態設定",
     "Configure which groups are probed, the polling interval, and review probe and configuration logs.": "プローブ対象のグループとポーリング間隔を設定し、プローブログと設定ログを確認します。",
+    "Configure which groups are probed and the polling interval, and review probe and configuration logs. Each probe uses an API key matching the group and the cheapest chat model in that group, then sends one request to measure latency.": "プローブ対象のグループとポーリング間隔を設定し、プローブログと設定ログを確認します。各プローブはグループに対応する API キーとそのグループ内で最も安いチャットモデルを使い、1 回のリクエストを送って応答遅延を測定します。",
+    "Click to expand or collapse": "クリックで展開・折りたたみ",
+    "Click to view full log": "クリックで完全なログを表示",
+    "Probe error details": "プローブのエラー詳細",
     "Channel status configuration": "チャネル状態設定",
     "Each probe uses an API key matching the group and the cheapest chat model in that group, then sends one request to measure latency.": "各プローブはグループに対応する API キーとそのグループ内で最も安いチャットモデルを使い、1 回のリクエストを送って応答遅延を測定します。",
     "Enable monitoring": "監視を有効にする",
@@ -8163,6 +8167,8 @@
     "No enabled channels to show in this group.": "No enabled channels to show in this group.",
     "No groups match the current filters.": "No groups match the current filters.",
     "Channel disabled": "Channel disabled",
-    "No results match the current filter.": "No results match the current filter."
+    "No results match the current filter.": "No results match the current filter.",
+    "Tried {{count}} models": "{{count}} 个のモデルを試行",
+    "Before monitoring started": "監視開始前"
   }
 }

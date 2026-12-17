@@ -8104,6 +8104,10 @@
     "Could not load channel status settings": "Không thể tải cài đặt trạng thái kênh",
     "Channel status settings": "Cài đặt trạng thái kênh",
     "Configure which groups are probed, the polling interval, and review probe and configuration logs.": "Cấu hình nhóm cần thăm dò, khoảng thời gian thăm dò và xem nhật ký thăm dò và cấu hình.",
+    "Configure which groups are probed and the polling interval, and review probe and configuration logs. Each probe uses an API key matching the group and the cheapest chat model in that group, then sends one request to measure latency.": "Cấu hình nhóm cần thăm dò và khoảng thời gian thăm dò, xem nhật ký thăm dò và cấu hình. Mỗi lần thăm dò dùng khóa API khớp với nhóm và mô hình trò chuyện rẻ nhất trong nhóm, sau đó gửi một yêu cầu để đo độ trễ.",
+    "Click to expand or collapse": "Nhấn để mở rộng hoặc thu gọn",
+    "Click to view full log": "Nhấn để xem đầy đủ nhật ký",
+    "Probe error details": "Chi tiết lỗi thăm dò",
     "Channel status configuration": "Cấu hình trạng thái kênh",
     "Each probe uses an API key matching the group and the cheapest chat model in that group, then sends one request to measure latency.": "Mỗi lần thăm dò dùng khóa API khớp với nhóm và mô hình trò chuyện rẻ nhất trong nhóm, sau đó gửi một yêu cầu để đo độ trễ.",
     "Enable monitoring": "Bật giám sát",
@@ -8163,6 +8167,8 @@
     "No enabled channels to show in this group.": "No enabled channels to show in this group.",
     "No groups match the current filters.": "No groups match the current filters.",
     "Channel disabled": "Channel disabled",
-    "No results match the current filter.": "No results match the current filter."
+    "No results match the current filter.": "No results match the current filter.",
+    "Tried {{count}} models": "Đã thử {{count}} mô hình",
+    "Before monitoring started": "Trước khi bắt đầu giám sát"
   }
 }

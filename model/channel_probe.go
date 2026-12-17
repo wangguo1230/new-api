@@ -37,6 +37,9 @@ type ChannelProbeLog struct {
 	CompletionTokens int    `json:"completion_tokens"`
 	TotalTokens      int    `json:"total_tokens"`
 	ErrorMessage     string `json:"error_message" gorm:"type:text"`
+	AttemptCount     int    `json:"attempt_count"`
+	Fallback         bool   `json:"fallback"`
+	FailedAttempts   string `json:"failed_attempts" gorm:"type:text"`
 	Trigger          string `json:"trigger" gorm:"type:varchar(32)"`
 }
 
@@ -108,7 +111,6 @@ type PublicGroupStatusSample struct {
 type PublicGroupStatus struct {
 	Group        string                    `json:"group"`
 	Status       string                    `json:"status"`
-	Model        string                    `json:"model"`
 	LatencyMs    *int64                    `json:"latency_ms"`
 	Availability *float64                  `json:"availability"`
 	LastProbedAt int64                     `json:"last_probed_at"`
@@ -145,7 +147,6 @@ func PublicGroupStatuses(ctx context.Context, now time.Time, days int) ([]Public
 			out = append(out, item)
 			continue
 		}
-		item.Model = latest.Model
 		item.LastProbedAt = latest.CreatedAt
 		latency := latest.LatencyMs
 		item.LatencyMs = &latency
@@ -350,8 +351,11 @@ func CheapestModelsForGroup(group string) []string {
 }
 
 func pricingSupportsChat(p Pricing) bool {
+	if !looksLikeChatModel(p.ModelName) {
+		return false
+	}
 	if len(p.SupportedEndpointTypes) == 0 {
-		return looksLikeChatModel(p.ModelName)
+		return true
 	}
 	return slices.Contains(p.SupportedEndpointTypes, constant.EndpointTypeOpenAI)
 }
