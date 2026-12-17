@@ -8104,6 +8104,10 @@
     "Could not load channel status settings": "无法加载渠道状态配置",
     "Channel status settings": "渠道状态配置",
     "Configure which groups are probed, the polling interval, and review probe and configuration logs.": "配置需要探测的分组和轮询间隔，并查看探测日志与配置日志。",
+    "Configure which groups are probed and the polling interval, and review probe and configuration logs. Each probe uses an API key matching the group and the cheapest chat model in that group, then sends one request to measure latency.": "配置需要探测的分组和轮询间隔，并查看探测日志与配置日志；每次探测会使用与该分组匹配的 API 密钥和最便宜的对话模型发送一次请求来测量延时。",
+    "Click to expand or collapse": "点击展开或收起",
+    "Click to view full log": "点击查看完整日志",
+    "Probe error details": "探测错误详情",
     "Channel status configuration": "渠道状态配置",
     "Each probe uses an API key matching the group and the cheapest chat model in that group, then sends one request to measure latency.": "每次探测都会使用与分组对应的 API 密钥和该分组内最便宜的对话模型，发送一次请求来测量响应延时。",
     "Enable monitoring": "启用监控",
@@ -8163,6 +8167,8 @@
     "No enabled channels to show in this group.": "该分组下没有可显示的启用渠道。",
     "No groups match the current filters.": "没有符合当前筛选条件的分组。",
     "Channel disabled": "渠道已停用",
-    "No results match the current filter.": "没有符合当前筛选条件的结果。"
+    "No results match the current filter.": "没有符合当前筛选条件的结果。",
+    "Tried {{count}} models": "已尝试 {{count}} 个模型",
+    "Before monitoring started": "监控开始前"
   }
 }

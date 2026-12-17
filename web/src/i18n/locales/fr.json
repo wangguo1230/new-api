@@ -8104,6 +8104,10 @@
     "Could not load channel status settings": "Impossible de charger les paramètres d'état des canaux",
     "Channel status settings": "Paramètres d’état des canaux",
     "Configure which groups are probed, the polling interval, and review probe and configuration logs.": "Configurez les groupes sondés et l'intervalle d'interrogation, et consultez les journaux de sondage et de configuration.",
+    "Configure which groups are probed and the polling interval, and review probe and configuration logs. Each probe uses an API key matching the group and the cheapest chat model in that group, then sends one request to measure latency.": "Configurez les groupes sondés et l'intervalle d'interrogation, et consultez les journaux de sondage et de configuration. Chaque sondage utilise une clé API correspondant au groupe et le modèle de chat le moins cher de ce groupe, puis envoie une requête pour mesurer la latence.",
+    "Click to expand or collapse": "Cliquer pour développer ou réduire",
+    "Click to view full log": "Cliquer pour voir le journal complet",
+    "Probe error details": "Détails de l'erreur de sondage",
     "Channel status configuration": "Configuration de l’état des canaux",
     "Each probe uses an API key matching the group and the cheapest chat model in that group, then sends one request to measure latency.": "Chaque sondage utilise une clé API correspondant au groupe et le modèle de chat le moins cher de ce groupe, puis envoie une requête pour mesurer la latence.",
     "Enable monitoring": "Activer la surveillance",
@@ -8163,6 +8167,8 @@
     "No enabled channels to show in this group.": "No enabled channels to show in this group.",
     "No groups match the current filters.": "No groups match the current filters.",
     "Channel disabled": "Channel disabled",
-    "No results match the current filter.": "No results match the current filter."
+    "No results match the current filter.": "No results match the current filter.",
+    "Tried {{count}} models": "{{count}} modèles essayés",
+    "Before monitoring started": "Avant le début de la surveillance"
   }
 }
