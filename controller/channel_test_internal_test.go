@@ -50,6 +50,44 @@ func TestGetChannelDefaultBaseURLsUsesBuiltInDefaults(t *testing.T) {
 	assert.NotContains(t, response.Data, constant.ChannelTypeTaskPlugin)
 }
 
+func TestValidateChannelFileUploadGroups(t *testing.T) {
+	ch := model.Channel{
+		Name: "Files", Key: "test", Type: constant.ChannelTypeOpenAI,
+		Group: "default,team", Models: "gpt-4o-mini", BaseURL: common.GetPointer("https://example.com"),
+	}
+	ch.SetSetting(dto.ChannelSettings{FileUploadGroups: []string{"team"}})
+	require.NoError(t, validateChannel(&ch, true))
+	ch.Group = "default"
+	assert.ErrorContains(t, validateChannel(&ch, true), "Fixed upload groups must belong to this channel.")
+	ch.Group = "team"
+	ch.Type = constant.ChannelTypeGemini
+	assert.ErrorContains(t, validateChannel(&ch, true), "This channel type does not support file uploads.")
+}
+
+func TestUpdateChannelFileUploadGroups(t *testing.T) {
+	setupTaskPluginBindChannelTest(t)
+	ch := model.Channel{
+		Name: "Files", Key: "test", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled,
+		Group: "default,team", Models: "gpt-4o-mini",
+	}
+	require.NoError(t, ch.Insert())
+	body := fmt.Sprintf(`{"id":%d,"setting":"{\"file_upload_groups\":[\"team\"]}"}`, ch.Id)
+	denied := putUpdateChannel(t, 2, common.RoleAdminUser, body)
+	require.Contains(t, denied.Body.String(), `"success":false`)
+	saved, err := model.GetChannelById(ch.Id, false)
+	require.NoError(t, err)
+	assert.Empty(t, saved.GetSetting().FileUploadGroups)
+
+	allowed := putUpdateChannel(t, 1, common.RoleRootUser, body)
+	require.Contains(t, allowed.Body.String(), `"success":true`)
+	removed := putUpdateChannel(t, 1, common.RoleRootUser, fmt.Sprintf(`{"id":%d,"group":"default"}`, ch.Id))
+	require.Contains(t, removed.Body.String(), `"success":false`)
+	saved, err = model.GetChannelById(ch.Id, false)
+	require.NoError(t, err)
+	assert.Equal(t, "default,team", saved.Group)
+	assert.Equal(t, []string{"team"}, saved.GetSetting().FileUploadGroups)
+}
+
 func TestValidateChannelProxy(t *testing.T) {
 	tests := []struct {
 		name    string

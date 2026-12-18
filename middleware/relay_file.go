@@ -14,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
+	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -85,17 +86,40 @@ func ResolveFileTarget(c *gin.Context, ids map[string]bool, modelName string) (*
 	if limited && modelName != "" && !TokenModelLimitAllows(allowed, modelName) {
 		return nil, fileError(c, http.StatusForbidden, i18n.MsgDistributorTokenNoModelAccess)
 	}
-	supported := []int{constant.ChannelTypeOpenAI, constant.ChannelTypeSub2API, constant.ChannelTypeNewAPI}
-	channels, abilities, err := model.EnabledChannelsForGroups(c.Request.Context(), scope.Groups, scope.ChannelID, supported)
+	channels, abilities, err := model.FileChannelsForGroups(c.Request.Context(), scope.Groups, scope.ChannelID)
 	if err != nil {
 		return nil, fileError(c, http.StatusInternalServerError, i18n.MsgDatabaseError)
 	}
 	slices.SortFunc(channels, func(a, b model.Channel) int {
 		return cmp.Or(cmp.Compare(b.GetPriority(), a.GetPriority()), cmp.Compare(a.Id, b.Id))
 	})
+	// Existing files and explicit administrator pins already name a channel.
+	// Only new, unpinned uploads use the group's configured destinations.
+	fixed := make(map[string][]int)
+	if scope.ChannelID == 0 {
+		for i := range channels {
+			candidate := &channels[i]
+			if candidate.Setting == nil || *candidate.Setting == "" {
+				continue
+			}
+			// Discovery must not clear malformed settings or silently bypass a restriction.
+			var settings kitdto.ChannelSettings
+			if err := common.UnmarshalJsonStr(*candidate.Setting, &settings); err != nil {
+				return nil, fileError(c, http.StatusServiceUnavailable, i18n.MsgFileUnavailable)
+			}
+			for _, group := range settings.FileUploadGroups {
+				if slices.Contains(scope.Groups, group) && slices.Contains(candidate.GetGroups(), group) {
+					fixed[group] = append(fixed[group], candidate.Id)
+				}
+			}
+		}
+	}
 	normalized := ratio_setting.RoutingMatchModelName(modelName)
 	for _, group := range scope.Groups {
 		for _, candidate := range channels {
+			if candidate.Status != common.ChannelStatusEnabled || (len(fixed[group]) > 0 && !slices.Contains(fixed[group], candidate.Id)) {
+				continue
+			}
 			available := slices.ContainsFunc(abilities[candidate.Id], func(a model.Ability) bool {
 				if a.Group != group {
 					return false
@@ -116,6 +140,9 @@ func ResolveFileTarget(c *gin.Context, ids map[string]bool, modelName string) (*
 			if target.selectKey(scope.TokenID, origin.CredentialHash) {
 				return target, nil
 			}
+		}
+		if len(fixed[group]) > 0 {
+			break
 		}
 	}
 	return nil, fileError(c, http.StatusServiceUnavailable, i18n.MsgFileUnavailable)

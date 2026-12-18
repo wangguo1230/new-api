@@ -1646,6 +1646,82 @@ test('restoring routing defaults clears the configured indicator for both the bl
   expect(within(block).getByRole('img', { name: 'Configured' })).toBeVisible()
 })
 
+test('fixed upload groups are hidden for channels without Files support', async () => {
+  editingChannel.type = CHANNEL_TYPE_OLLAMA
+  render(<ConfigurationHarness currentRow={editingChannel} />)
+  await screen.findByDisplayValue('Existing channel')
+  expect(
+    screen.queryByRole('group', { name: 'Fixed upload groups' })
+  ).toBeNull()
+})
+
+test('fixed upload groups require permission to change sensitive settings', async () => {
+  useAuthStore.setState({
+    auth: {
+      ...originalAuth,
+      user: {
+        id: 2,
+        username: 'admin',
+        role: ROLE.ADMIN,
+        permissions: { admin_permissions: { channel: { write: true } } },
+      },
+    },
+  })
+  render(<ConfigurationHarness currentRow={editingChannel} />)
+  await screen.findByDisplayValue('Existing channel')
+  expect(
+    screen.getByRole('combobox', { name: 'Select fixed upload groups' })
+  ).toBeDisabled()
+})
+
+test('fixed upload groups only offer channel groups and save the selection', async () => {
+  const user = userEvent.setup()
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true } })
+  render(<ConfigurationHarness currentRow={editingChannel} />)
+  await screen.findByDisplayValue('Existing channel')
+  const field = screen.getByRole('combobox', {
+    name: 'Select fixed upload groups',
+  })
+  await user.click(field)
+  expect(screen.queryByRole('option', { name: 'premium' })).toBeNull()
+  await user.click(await screen.findByRole('option', { name: 'default' }))
+  await user.keyboard('{Escape}')
+  await user.click(screen.getByRole('button', { name: 'Update Channel' }))
+  await waitFor(() => expect(put).toHaveBeenCalled())
+  const payload = put.mock.calls[0]?.[1] as Partial<Channel>
+  expect(JSON.parse(payload.setting ?? '{}').file_upload_groups).toEqual([
+    'default',
+  ])
+})
+
+test('fixed upload groups reload and drop groups removed from the channel', async () => {
+  editingChannel.group = 'default,premium'
+  editingChannel.setting = JSON.stringify({ file_upload_groups: ['premium'] })
+  const user = userEvent.setup()
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true } })
+  render(<ConfigurationHarness currentRow={editingChannel} />)
+  await screen.findByDisplayValue('Existing channel')
+  const uploads = screen.getByRole('group', { name: 'Fixed upload groups' })
+  expect(within(uploads).getByText('premium')).toBeVisible()
+  await user.click(
+    screen.getByRole('combobox', { name: /Please Select user groups/ })
+  )
+  await user.click(await screen.findByRole('option', { name: 'premium' }))
+  await user.keyboard('{Escape}')
+  expect(within(uploads).queryByText('premium')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Update Channel' }))
+  await waitFor(() => expect(put).toHaveBeenCalled())
+  const payload = put.mock.calls[0]?.[1] as Partial<Channel>
+  expect(payload.group).toBe('default')
+  expect(JSON.parse(payload.setting ?? '{}')).not.toHaveProperty(
+    'file_upload_groups'
+  )
+})
+
 test('channel request processing plugins save in their order and a deleted instance stays removable', async () => {
   const instance = (id: string, name: string): RequestPluginInstance => ({
     id,

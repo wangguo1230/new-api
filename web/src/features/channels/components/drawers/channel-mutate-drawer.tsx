@@ -155,6 +155,7 @@ import {
   FIELD_PASSTHROUGH_TYPES,
   FIELD_DESCRIPTIONS,
   FIELD_PLACEHOLDERS,
+  FILE_UPLOAD_CHANNEL_TYPES,
   MODEL_FETCHABLE_TYPES,
   OPENAI_FIELD_PASSTHROUGH_TYPES,
 } from '../../constants'
@@ -343,6 +344,7 @@ const SENSITIVE_FORM_FIELDS = [
   'tls_insecure_skip_verify',
   'no_charge_empty_failure',
   'pass_through_body_enabled',
+  'file_upload_groups',
   'responses_websocket_enabled',
   'system_prompt',
   'system_prompt_override',
@@ -3727,7 +3729,19 @@ export function ChannelMutateDrawer({
                       <MultiSelect
                         options={groupOptions}
                         selected={field.value}
-                        onChange={field.onChange}
+                        onChange={(groups) => {
+                          field.onChange(groups)
+                          const fixed =
+                            form.getValues('file_upload_groups') ?? []
+                          const kept = fixed.filter((group) =>
+                            groups.includes(group)
+                          )
+                          if (kept.length !== fixed.length) {
+                            form.setValue('file_upload_groups', kept, {
+                              shouldDirty: true,
+                            })
+                          }
+                        }}
                         placeholder={t(FIELD_PLACEHOLDERS.GROUP)}
                       />
                     )}
@@ -3737,6 +3751,46 @@ export function ChannelMutateDrawer({
               )}
             />
           </div>
+
+          {FILE_UPLOAD_CHANNEL_TYPES.has(currentType) && (
+            <div
+              role='group'
+              aria-label={t('Fixed upload groups')}
+              className='border-border/60 mt-3 rounded-lg border p-4'
+            >
+              <FormField
+                control={form.control}
+                name='file_upload_groups'
+                render={({ field }) => (
+                  <FormItem className='space-y-3'>
+                    <div className='space-y-1'>
+                      <FormLabel>{t('Fixed upload groups')}</FormLabel>
+                      <FormDescription>
+                        {t(
+                          'New /v1/files uploads for these groups use only designated channels, in priority order. Other requests are unaffected.'
+                        )}
+                      </FormDescription>
+                    </div>
+                    <FormControl>
+                      <MultiSelect
+                        options={currentGroups.map((group) => ({
+                          value: group,
+                          label: group,
+                        }))}
+                        selected={(field.value ?? []).filter((group) =>
+                          currentGroups.includes(group)
+                        )}
+                        onChange={field.onChange}
+                        disabled={sensitiveLocked || currentGroups.length === 0}
+                        placeholder={t('Select fixed upload groups')}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+          )}
 
           <div className='border-border/60 mt-3 rounded-lg border p-4'>
             <FormField

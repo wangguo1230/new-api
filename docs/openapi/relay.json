@@ -2210,7 +2210,7 @@
       "post": {
         "summary": "上传文件",
         "deprecated": false,
-        "description": "按令牌分组和渠道优先级选择 OpenAI、Sub2API 或 New API 渠道。同优先级优先使用 ID 较小的渠道。管理员可用 sk-<令牌>-<渠道ID> 指定分组内渠道。原样流式转发 multipart 文件，无需 model。熊熊视频理解使用 purpose=user_data，再以同一令牌请求 /v1/responses，在 input_video_reference 中传入返回的 file_id，并启用 video_read 工具。引用的所有文件须来自同一渠道和密钥。",
+        "description": "按令牌分组和渠道优先级选择 OpenAI、Sub2API 或 New API 渠道。管理员在渠道的「固定上传分组」中选中某个分组后，该分组的新上传只在指定渠道中按优先级选择，全部不可用时返回 503。同优先级优先使用 ID 较小的渠道。管理员仍可用 sk-<令牌>-<渠道ID> 指定分组内渠道。已有文件仍使用原渠道和密钥。原样流式转发 multipart 文件，无需 model。熊熊视频理解使用 purpose=user_data，再以同一令牌请求 /v1/responses，在 input_video_reference 中传入返回的 file_id，并启用 video_read 工具。引用的所有文件须来自同一渠道和密钥。",
         "operationId": "createFile",
         "tags": [
           "Files"
