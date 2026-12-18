@@ -67,7 +67,7 @@
       "name": "未实现/Fine-tunes"
     },
     {
-      "name": "未实现/Files"
+      "name": "Files"
     }
   ],
   "paths": {
@@ -2109,25 +2109,96 @@
     },
     "/v1/files": {
       "get": {
-        "summary": "列出文件 (未实现)",
+        "summary": "列出文件",
         "deprecated": false,
-        "description": "此接口尚未实现",
+        "description": "仅返回当前令牌在可用分组中上传的未过期文件。列表使用网关保存的元数据，查询单个文件时会从上游刷新。",
         "operationId": "listFiles",
         "tags": [
-          "未实现/Files"
+          "Files"
         ],
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "purpose",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "default": "desc"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 10000
+            }
+          }
+        ],
         "responses": {
-          "501": {
-            "description": "未实现",
+          "200": {
+            "description": "列出文件成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "object": {
+                      "type": "string",
+                      "enum": [
+                        "list"
+                      ]
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OpenAIFile"
+                      }
+                    },
+                    "first_id": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "last_id": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "has_more": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "请求失败",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            },
-            "headers": {}
+            }
           }
         },
         "security": [
@@ -2137,12 +2208,12 @@
         ]
       },
       "post": {
-        "summary": "上传文件 (未实现)",
+        "summary": "上传文件",
         "deprecated": false,
-        "description": "此接口尚未实现",
+        "description": "按令牌分组和渠道优先级选择 OpenAI、Sub2API 或 New API 渠道。同优先级优先使用 ID 较小的渠道。管理员可用 sk-<令牌>-<渠道ID> 指定分组内渠道。原样流式转发 multipart 文件，无需 model。熊熊视频理解使用 purpose=user_data，再以同一令牌请求 /v1/responses，在 input_video_reference 中传入返回的 file_id，并启用 video_read 工具。引用的所有文件须来自同一渠道和密钥。",
         "operationId": "createFile",
         "tags": [
-          "未实现/Files"
+          "Files"
         ],
         "parameters": [],
         "requestBody": {
@@ -2153,29 +2224,51 @@
                 "properties": {
                   "file": {
                     "type": "string",
-                    "format": "binary",
-                    "example": ""
+                    "format": "binary"
                   },
                   "purpose": {
                     "type": "string",
-                    "example": ""
+                    "example": "user_data"
+                  },
+                  "expires_after[anchor]": {
+                    "type": "string",
+                    "enum": [
+                      "created_at"
+                    ]
+                  },
+                  "expires_after[seconds]": {
+                    "type": "integer"
                   }
+                },
+                "required": [
+                  "file",
+                  "purpose"
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "上传文件成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIFile"
                 }
               }
             }
-          }
-        },
-        "responses": {
-          "501": {
-            "description": "未实现",
+          },
+          "default": {
+            "description": "请求失败",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            },
-            "headers": {}
+            }
           }
         },
         "security": [
@@ -2187,12 +2280,12 @@
     },
     "/v1/files/{file_id}": {
       "get": {
-        "summary": "获取文件信息 (未实现)",
+        "summary": "获取文件信息",
         "deprecated": false,
-        "description": "此接口尚未实现",
+        "description": "使用上传时的令牌查询文件信息。",
         "operationId": "retrieveFile",
         "tags": [
-          "未实现/Files"
+          "Files"
         ],
         "parameters": [
           {
@@ -2207,16 +2300,25 @@
           }
         ],
         "responses": {
-          "501": {
-            "description": "未实现",
+          "200": {
+            "description": "获取文件信息成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIFile"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "请求失败",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            },
-            "headers": {}
+            }
           }
         },
         "security": [
@@ -2226,12 +2328,12 @@
         ]
       },
       "delete": {
-        "summary": "删除文件 (未实现)",
+        "summary": "删除文件",
         "deprecated": false,
-        "description": "此接口尚未实现",
+        "description": "从原上游删除当前令牌上传的文件并移除对应记录。",
         "operationId": "deleteFile",
         "tags": [
-          "未实现/Files"
+          "Files"
         ],
         "parameters": [
           {
@@ -2246,16 +2348,36 @@
           }
         ],
         "responses": {
-          "501": {
-            "description": "未实现",
+          "200": {
+            "description": "删除文件成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "object": {
+                      "type": "string"
+                    },
+                    "deleted": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "请求失败",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            },
-            "headers": {}
+            }
           }
         },
         "security": [
@@ -2267,12 +2389,12 @@
     },
     "/v1/files/{file_id}/content": {
       "get": {
-        "summary": "获取文件内容 (未实现)",
+        "summary": "获取文件内容",
         "deprecated": false,
-        "description": "此接口尚未实现",
+        "description": "从原上游流式下载文件内容。",
         "operationId": "downloadFile",
         "tags": [
-          "未实现/Files"
+          "Files"
         ],
         "parameters": [
           {
@@ -2287,16 +2409,26 @@
           }
         ],
         "responses": {
-          "501": {
-            "description": "未实现",
+          "200": {
+            "description": "获取文件内容成功",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "请求失败",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            },
-            "headers": {}
+            }
           }
         },
         "security": [
@@ -2309,6 +2441,52 @@
   },
   "components": {
     "schemas": {
+      "OpenAIFile": {
+        "type": "object",
+        "required": [
+          "id",
+          "object",
+          "bytes",
+          "created_at",
+          "filename",
+          "purpose"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "file-abc"
+          },
+          "object": {
+            "type": "string",
+            "enum": [
+              "file"
+            ]
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "filename": {
+            "type": "string",
+            "example": "clip.mp4"
+          },
+          "purpose": {
+            "type": "string",
+            "example": "user_data"
+          },
+          "expires_at": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "status_details": {
+            "type": "string"
+          }
+        }
+      },
       "ErrorResponse": {
         "type": "object",
         "properties": {

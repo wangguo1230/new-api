@@ -10,7 +10,7 @@ import (
 const authArtifactCleanupInterval = time.Hour
 
 // StartAuthArtifactCleanup removes expired dashboard Sessions, old one-time
-// authentication flows and access tokens that expired beyond the revoked
+// authentication flows, expired file grants and access tokens beyond the revoked
 // session retention. Only the master instance performs cleanup.
 func StartAuthArtifactCleanup() {
 	if !common.IsMasterNode {
@@ -47,6 +47,9 @@ func cleanupAuthArtifacts() {
 	}
 	if err := model.DeleteExpiredAuthFlows(now); err != nil {
 		common.SysError(common.LogText("failed to delete expired authentication flows: %s", err.Error()))
+	}
+	if err := model.DeleteExpiredRelayFiles(now.Unix()); err != nil {
+		common.SysError(common.LogText("failed to delete expired relay file grants: %s", err.Error()))
 	}
 	accessTokenExpiredBefore := now.Unix() - int64(common.UserSessionRevokedRetentionDays)*24*60*60
 	if err := model.DeleteExpiredUserAccessTokens(accessTokenExpiredBefore); err != nil {

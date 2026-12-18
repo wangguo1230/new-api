@@ -7,7 +7,7 @@ import {
   TriangleAlert,
   Type,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
@@ -21,6 +21,7 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
 import { PelicanArtwork } from './artwork'
+import { formatDateTime, formatDuration } from './format'
 import {
   latestResult,
   pelicanListResponseSchema,
@@ -50,22 +51,6 @@ function usePelicanGroups() {
     retry: false,
     meta: { errorToast: false },
   })
-}
-
-function formatDateTime(timestamp: number, locale: string): string {
-  if (!timestamp) return '—'
-  return new Intl.DateTimeFormat(locale, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(timestamp * 1000))
-}
-
-function formatDuration(durationMs: number): string {
-  if (durationMs <= 0) return '—'
-  if (durationMs < 1000) return `${durationMs} ms`
-  return `${(durationMs / 1000).toFixed(1)} s`
 }
 
 function nextRunLabel(
@@ -118,7 +103,10 @@ function ArtworkPlaceholder({
   const Icon = failed ? TriangleAlert : Type
   return (
     <div className='text-muted-foreground flex size-full flex-col items-center justify-center gap-2 px-4 text-center'>
-      <Icon aria-hidden className={cn('size-6', failed && 'text-rose-500/80')} />
+      <Icon
+        aria-hidden
+        className={cn('size-6', failed && 'text-rose-500/80')}
+      />
       <span className='text-xs font-medium'>
         {failed
           ? t('The model returned no usable SVG')
@@ -164,11 +152,7 @@ function HistoryStrip(props: {
             )}
           >
             {result.status === 'success' ? (
-              <PelicanArtwork
-                resultId={result.id}
-                alt=''
-                className='p-0.5'
-              />
+              <PelicanArtwork resultId={result.id} alt='' className='p-0.5' />
             ) : (
               <span
                 className={cn(
@@ -214,19 +198,14 @@ function ModelPlate(props: {
   )
   const [previewOpen, setPreviewOpen] = useState(false)
 
-  useEffect(() => {
-    if (!props.model.results.some((result) => result.id === selectedId)) {
-      setSelectedId(props.model.results[0]?.id)
-    }
-  }, [props.model.results, selectedId])
-
   const selected =
     props.model.results.find((result) => result.id === selectedId) ??
     latestResult(props.model)
-  // The card keeps one line for the model and one line for every test fact.
+  // The card shows only the model name; channel identity stays hidden and
+  // the test facts keep one line.
   const testedAt = formatDateTime(selected?.created_at ?? 0, locale)
   const duration = formatDuration(selected?.duration_ms ?? 0)
-  const meta = `${props.channel.name} · #${props.channel.id} · ${testedAt} · ${duration}`
+  const meta = `${testedAt} · ${duration}`
   const artworkAlt = t('Animated SVG artwork for {{model}} in {{channel}}', {
     model: props.model.name,
     channel: props.channel.name,
@@ -244,7 +223,7 @@ function ModelPlate(props: {
       <div className='relative aspect-[3/2] overflow-hidden border-b border-slate-200/70 bg-[linear-gradient(135deg,rgba(251,248,240,0.9),rgba(240,235,224,0.6))] dark:border-white/10 dark:bg-slate-950'>
         <div
           aria-hidden
-          className='pointer-events-none absolute inset-0 opacity-60 [background-image:repeating-linear-gradient(45deg,rgba(120,90,40,0.05)_0,rgba(120,90,40,0.05)_1px,transparent_1px,transparent_10px)] dark:opacity-20'
+          className='pointer-events-none absolute inset-0 [background-image:repeating-linear-gradient(45deg,rgba(120,90,40,0.05)_0,rgba(120,90,40,0.05)_1px,transparent_1px,transparent_10px)] opacity-60 dark:opacity-20'
         />
         <div
           className={cn(
@@ -318,16 +297,6 @@ function ModelPlate(props: {
           className='text-muted-foreground flex min-w-0 items-center gap-1 text-[11px] whitespace-nowrap'
           title={meta}
         >
-          <span className='min-w-0 truncate' title={props.channel.name}>
-            {props.channel.name}
-          </span>
-          <span aria-hidden className='shrink-0'>
-            ·
-          </span>
-          <span className='shrink-0 font-mono'>#{props.channel.id}</span>
-          <span aria-hidden className='shrink-0'>
-            ·
-          </span>
           <span className='shrink-0'>{testedAt}</span>
           <span aria-hidden className='shrink-0'>
             ·
@@ -360,9 +329,13 @@ function ModelPlate(props: {
   )
 }
 
-function GroupSection(props: { group: PelicanGroup; index: number }) {
+function GroupSection(props: {
+  group: PelicanGroup
+  index: number
+  updatedAt: number
+}) {
   const { t } = useTranslation()
-  const now = Math.floor(Date.now() / 1000)
+  const now = Math.floor(props.updatedAt / 1000)
   const excludedCount = props.group.channels.filter(
     (channel) => channel.removed
   ).length
@@ -462,7 +435,12 @@ export function PelicanPage() {
     )
   } else {
     content = query.data.map((group, index) => (
-      <GroupSection key={group.group} group={group} index={index} />
+      <GroupSection
+        key={group.group}
+        group={group}
+        index={index}
+        updatedAt={query.dataUpdatedAt}
+      />
     ))
   }
 
@@ -474,7 +452,9 @@ export function PelicanPage() {
             {t('Pelican Test')}
           </h1>
           <p className='text-muted-foreground mt-1 max-w-2xl text-xs leading-relaxed'>
-            {t('Every channel answers the same drawing prompt: a pelican riding a bicycle, as a self-contained animated SVG. Artwork is shown as generated, without a score.')}
+            {t(
+              'Every channel answers the same drawing prompt: a pelican riding a bicycle, as a self-contained animated SVG. Artwork is shown as generated, without a score.'
+            )}
           </p>
         </div>
         <div className='flex items-center gap-3 self-start sm:self-auto'>
@@ -499,7 +479,9 @@ export function PelicanPage() {
       {content}
 
       <footer className='text-muted-foreground mt-6 border-t border-slate-200/70 pt-3 text-xs dark:border-white/10'>
-        {t('Artwork is generated by each model. A channel with no readable SVG is reported without retrying elsewhere.')}
+        {t(
+          'Artwork is generated by each model. A channel with no readable SVG is reported without retrying elsewhere.'
+        )}
       </footer>
     </div>
   )

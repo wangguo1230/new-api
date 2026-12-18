@@ -13,6 +13,13 @@ const (
 	MsgTokenNotProvided       = "token.not_provided"
 	MsgTokenStatusUnavailable = "token.status_unavailable"
 
+	MsgFileNotFound    = "files.not_found"
+	MsgFileUnavailable = "files.unavailable"
+	MsgFileConflict    = "files.conflict"
+	MsgFileInvalid     = "files.invalid"
+	MsgFileTooLarge    = "files.too_large"
+	MsgFileUpstream    = "files.upstream"
+
 	MsgAuthClientIPUnresolved     = "auth.client_ip_unresolved"
 	MsgAuthTokenIPNotAllowed      = "auth.token_ip_not_allowed"
 	MsgAuthTokenGroupForbidden    = "auth.token_group_forbidden"

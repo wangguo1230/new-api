@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -123,44 +125,87 @@ func TestBatchSetChannelTagDatabaseMatrix(t *testing.T) {
 	})
 }
 
-func TestPublicChannelStatusDatabaseMatrix(t *testing.T) {
-	runChannelDatabaseMatrix(t, "public_status_test_", func(t *testing.T, db *gorm.DB) {
-		channels := []Channel{{Name: "A", Models: "first,second", Status: common.ChannelStatusEnabled}, {Name: "B", Status: common.ChannelStatusAutoDisabled}, {Name: "C", Status: common.ChannelStatusEnabled}, {Name: "D", Status: common.ChannelStatusManuallyDisabled}}
+func setChannelStatusSettingForTest(t *testing.T, setting operation_setting.ChannelStatusSetting) {
+	t.Helper()
+	require.True(t, handleConfigUpdate("channel_status_setting.enabled", strconv.FormatBool(setting.Enabled)))
+	groupsJSON, err := common.Marshal(setting.MonitoredGroups)
+	require.NoError(t, err)
+	require.True(t, handleConfigUpdate("channel_status_setting.monitored_groups", string(groupsJSON)))
+	require.True(t, handleConfigUpdate("channel_status_setting.poll_interval_minutes", strconv.Itoa(setting.PollIntervalMinutes)))
+}
+
+func TestPricingSupportsChatSkipsNonChatModels(t *testing.T) {
+	assert.False(t, pricingSupportsChat(Pricing{
+		ModelName:              "text-embedding-3-small",
+		SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeOpenAI},
+	}))
+	assert.False(t, pricingSupportsChat(Pricing{
+		ModelName:              "gpt-image-1",
+		SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeOpenAI},
+	}))
+	assert.False(t, pricingSupportsChat(Pricing{
+		ModelName:              "gpt-5.6-sol",
+		SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeEmbeddings},
+	}))
+	assert.True(t, pricingSupportsChat(Pricing{
+		ModelName:              "gpt-5.6-sol",
+		SupportedEndpointTypes: []constant.EndpointType{constant.EndpointTypeOpenAI},
+	}))
+	assert.True(t, pricingSupportsChat(Pricing{ModelName: "claude-3-5-haiku"}))
+}
+
+func TestPublicGroupStatusesDatabaseMatrix(t *testing.T) {
+	runChannelDatabaseMatrix(t, "public_group_status_test_", func(t *testing.T, db *gorm.DB) {
+		channels := []Channel{{Name: "A", Group: "default, vip", Status: common.ChannelStatusEnabled}, {Name: "B", Status: common.ChannelStatusAutoDisabled}, {Name: "C", Group: "main", Status: common.ChannelStatusEnabled}}
 		require.NoError(t, db.Create(&channels).Error)
-		t.Cleanup(func() { assert.NoError(t, db.Migrator().DropTable(&ChannelTestSample{})) })
-		require.NoError(t, db.AutoMigrate(&ChannelTestSample{}))
+		t.Cleanup(func() { assert.NoError(t, db.Migrator().DropTable(&ChannelProbeLog{})) })
+		require.NoError(t, db.AutoMigrate(&ChannelProbeLog{}))
 		now := time.Now()
+		windowStart := now.Add(-7 * 24 * time.Hour).Unix()
 		for i := range 62 {
 			stamp := now.Unix() - 100 + int64(i)
 			if i == 0 {
-				stamp = now.Add(-channelStatusWindow).Unix() - 1
+				stamp = windowStart - 1
 			}
-			require.NoError(t, db.Create(&ChannelTestSample{ChannelID: channels[0].Id, TestedAt: stamp, Succeeded: i != 61, LatencyMs: int64(i)}).Error)
+			require.NoError(t, db.Create(&ChannelProbeLog{GroupName: "vip", Model: "cheap-model", CreatedAt: stamp, Success: i != 61, LatencyMs: int64(i)}).Error)
 		}
-		require.NoError(t, db.AutoMigrate(&ChannelTestSample{}))
-		data, err := PublicChannelStatuses(t.Context(), now, 7)
+		previous := operation_setting.GetChannelStatusSetting()
+		t.Cleanup(func() { setChannelStatusSettingForTest(t, previous) })
+		setChannelStatusSettingForTest(t, operation_setting.ChannelStatusSetting{
+			Enabled:             true,
+			MonitoredGroups:     []string{"vip", "main", "missing"},
+			PollIntervalMinutes: 5,
+		})
+		data, err := PublicGroupStatuses(t.Context(), now, 7)
 		require.NoError(t, err)
-		require.Len(t, data, 2)
-		assert.Equal(t, "unhealthy", data[0].Status)
-		assert.Equal(t, "first", data[0].Model)
+		require.Len(t, data, 3)
+		assert.Equal(t, "vip", data[0].Group)
+		assert.Equal(t, ChannelProbeStatusUnhealthy, data[0].Status)
+		body, err := common.Marshal(data)
+		require.NoError(t, err)
+		assert.NotContains(t, string(body), `"model":`)
+		assert.NotContains(t, string(body), "cheap-model")
+		assert.NotContains(t, string(body), `"failed_attempts":`)
+		assert.NotContains(t, string(body), `"api_key":`)
 		require.NotNil(t, data[0].Availability)
 		assert.InDelta(t, 6000.0/61, *data[0].Availability, 1e-9)
 		require.NotNil(t, data[0].LatencyMs)
 		assert.EqualValues(t, 61, *data[0].LatencyMs)
+		assert.EqualValues(t, now.Unix()-39, data[0].LastProbedAt)
 		require.Len(t, data[0].History, 60)
 		assert.True(t, data[0].History[0].Succeeded)
 		assert.EqualValues(t, 2, data[0].History[0].LatencyMs)
 		assert.False(t, data[0].History[59].Succeeded)
 		assert.EqualValues(t, 61, data[0].History[59].LatencyMs)
-		assert.Equal(t, "C", data[1].Name)
-		assert.Equal(t, "unknown", data[1].Status)
-		assert.Equal(t, []PublicChannelStatusSample{}, data[1].History)
+		assert.Equal(t, "main", data[1].Group)
+		assert.Equal(t, ChannelProbeStatusUnknown, data[1].Status)
+		assert.Equal(t, []PublicGroupStatusSample{}, data[1].History)
 		assert.Nil(t, data[1].Availability)
 		assert.Nil(t, data[1].LatencyMs)
-		RecordChannelTest(channels[0].Id, true, 12)
-		data, err = PublicChannelStatuses(t.Context(), time.Now(), 30)
+		assert.Equal(t, "missing", data[2].Group)
+		groups, err := AvailableChannelGroups(t.Context())
 		require.NoError(t, err)
-		assert.Equal(t, "healthy", data[0].Status)
+		assert.Equal(t, []string{"default", "main", "vip"}, groups)
 	})
 }
 
@@ -448,4 +493,83 @@ func TestAutoDisableOfAScheduledPluginKeyBumpsChannelsOnFollowers(t *testing.T) 
 			assert.Equal(t, tc.bump, before != revision())
 		})
 	}
+}
+
+func TestChannelProbeTokenDatabaseMatrix(t *testing.T) {
+	runChannelDatabaseMatrix(t, "probe_token_test_", func(t *testing.T, db *gorm.DB) {
+		t.Cleanup(func() { assert.NoError(t, db.Migrator().DropTable(&Token{}, &User{})) })
+		require.NoError(t, db.AutoMigrate(&User{}, &Token{}))
+		users := []User{
+			{Username: "customer", AffCode: "cust", Role: common.RoleCommonUser, Status: common.UserStatusEnabled},
+			{Username: "operator", AffCode: "root", Role: common.RoleRootUser, Status: common.UserStatusEnabled},
+		}
+		require.NoError(t, db.Create(&users).Error)
+		customerID, rootID := users[0].Id, users[1].Id
+		tokens := []Token{
+			{UserId: customerID, Name: "channel-probe", Group: "vip", Key: "customer-key", UnlimitedQuota: true},
+			{UserId: rootID, Name: "personal", Group: "vip", Key: "personal-key", UnlimitedQuota: true},
+			{UserId: rootID, Name: "channel-probe", Group: "other", Key: "other-key", UnlimitedQuota: true},
+			{UserId: rootID, Name: "channel-probe", Group: "vip", Key: "expired-key", UnlimitedQuota: true, ExpiredTime: time.Now().Unix() - 1},
+			{UserId: rootID, Name: "channel-probe", Group: "vip", Key: "spent-key"},
+			{UserId: rootID, Name: "channel-probe", Group: "vip", Key: "probe-key", RemainQuota: 100, ModelLimitsEnabled: true, ModelLimits: "allowed"},
+		}
+		require.NoError(t, db.Create(&tokens).Error)
+		token, err := FindProbeTokenForGroup("vip", "blocked")
+		require.Error(t, err)
+		assert.Nil(t, token)
+		token, err = FindProbeTokenForGroup("vip", "allowed")
+		require.NoError(t, err)
+		require.NotNil(t, token)
+		assert.Equal(t, tokens[5].Id, token.Id)
+		require.NoError(t, db.Model(&users[1]).Update("status", common.UserStatusDisabled).Error)
+		token, err = FindProbeTokenForGroup("vip", "allowed")
+		require.Error(t, err)
+		assert.Nil(t, token)
+	})
+}
+
+func TestRelayFileDatabaseMatrix(t *testing.T) {
+	runChannelDatabaseMatrix(t, "relay_file_test_", func(t *testing.T, db *gorm.DB) {
+		require.NoError(t, db.AutoMigrate(&RelayFile{}))
+		t.Cleanup(func() { assert.NoError(t, db.Migrator().DropTable(&RelayFile{})) })
+		ch := Channel{Name: "file-test", Type: constant.ChannelTypeOpenAI, Group: "default", Status: common.ChannelStatusEnabled, Models: "model-a", Key: "opaque"}
+		require.NoError(t, ch.Insert())
+		ctx := t.Context()
+		channels, abilities, err := EnabledChannelsForGroups(ctx, []string{"default"}, ch.Id, []int{constant.ChannelTypeOpenAI})
+		require.NoError(t, err)
+		require.Len(t, channels, 1)
+		assert.Empty(t, channels[0].Key)
+		require.Len(t, abilities[ch.Id], 1)
+		assert.Equal(t, "model-a", abilities[ch.Id][0].Model)
+		rows := []RelayFile{
+			{UserID: 1, TokenID: 2, ChannelID: ch.Id, FileID: "file-A", GroupName: "default", CreatedAt: 100, Purpose: "user_data", Metadata: "音视频"},
+			{UserID: 1, TokenID: 2, ChannelID: ch.Id, FileID: "file-B", GroupName: "default", CreatedAt: 100, Purpose: "user_data"},
+			{UserID: 1, TokenID: 2, ChannelID: ch.Id, FileID: "file-C", GroupName: "default", CreatedAt: 101, ExpiresAt: 102},
+			{UserID: 1, TokenID: 3, ChannelID: ch.Id, FileID: "file-A", GroupName: "default", CreatedAt: 103},
+		}
+		require.NoError(t, db.Create(&rows).Error)
+		scope := RelayFileScope{UserID: 1, TokenID: 2, Groups: []string{"default"}}
+		found, err := scope.Find(ctx, map[string]bool{"file-A": true, "file-B": true})
+		require.NoError(t, err)
+		assert.Len(t, found, 2)
+		for _, id := range []string{"file-a", "file-C", "../secret"} {
+			_, err = scope.Find(ctx, map[string]bool{id: true})
+			assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+		}
+		page, err := scope.List(ctx, "", "", false, 1)
+		require.NoError(t, err)
+		require.Len(t, page, 2)
+		assert.Equal(t, "file-B", page[0].FileID)
+		page, err = scope.List(ctx, page[0].FileID, "user_data", false, 1)
+		require.NoError(t, err)
+		require.Len(t, page, 1)
+		assert.Equal(t, "音视频", page[0].Metadata)
+		require.NoError(t, DeleteExpiredRelayFiles(102))
+		var remaining int64
+		require.NoError(t, db.Model(&RelayFile{}).Count(&remaining).Error)
+		assert.Equal(t, int64(3), remaining)
+		scope.UserID = 4
+		_, err = scope.Find(ctx, map[string]bool{"file-A": true})
+		assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	})
 }

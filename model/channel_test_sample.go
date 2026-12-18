@@ -9,8 +9,6 @@ import (
 	"github.com/QuantumNous/new-api/common"
 )
 
-const channelStatusWindow = 7 * 24 * time.Hour
-
 // channelSampleRetention keeps samples long enough for the widest status view.
 const channelSampleRetention = 30 * 24 * time.Hour
 
@@ -47,82 +45,42 @@ func RecordChannelTest(channelID int, succeeded bool, latencyMs int64) {
 	}
 }
 
-// PublicChannelStatusSample is one recent probe result shown on the status page.
-type PublicChannelStatusSample struct {
-	Succeeded bool  `json:"succeeded"`
-	LatencyMs int64 `json:"latency_ms"`
+// splitChannelGroups turns a channel's comma-separated group list into unique names.
+func splitChannelGroups(group string) []string {
+	parts := strings.Split(group, ",")
+	groups := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+	for _, part := range parts {
+		name := strings.TrimSpace(part)
+		if name == "" {
+			continue
+		}
+		if _, dup := seen[name]; dup {
+			continue
+		}
+		seen[name] = struct{}{}
+		groups = append(groups, name)
+	}
+	return groups
 }
 
-type PublicChannelStatus struct {
-	ID           int                         `json:"id"`
-	Name         string                      `json:"name"`
-	Type         int                         `json:"type"`
-	Model        string                      `json:"model"`
-	Status       string                      `json:"status"`
-	LatencyMs    *int64                      `json:"latency_ms"`
-	Availability *float64                    `json:"availability"`
-	History      []PublicChannelStatusSample `json:"history"`
-}
-
-func PublicChannelStatuses(ctx context.Context, now time.Time, days int) ([]PublicChannelStatus, error) {
-	days = NormalizeChannelStatusDays(days)
-	window := time.Duration(days) * 24 * time.Hour
-	db := DB.WithContext(ctx)
-	// Disabled channels are not monitored, so the status page only lists enabled ones.
+// AvailableChannelGroups lists every group used by enabled channels.
+func AvailableChannelGroups(ctx context.Context) ([]string, error) {
 	var channels []Channel
-	if err := db.Select("id", "name", "type", "models").Where("status = ?", common.ChannelStatusEnabled).Order("id").Find(&channels).Error; err != nil {
+	if err := DB.WithContext(ctx).Select("group").Where("status = ?", common.ChannelStatusEnabled).Order("id").Find(&channels).Error; err != nil {
 		return nil, err
 	}
-	out := make([]PublicChannelStatus, len(channels))
-	byID := make(map[int]int, len(channels))
-	for i, ch := range channels {
-		model, _, _ := strings.Cut(ch.Models, ",")
-		out[i] = PublicChannelStatus{ID: ch.Id, Name: ch.Name, Type: ch.Type, Model: strings.TrimSpace(model), Status: "unknown", History: []PublicChannelStatusSample{}}
-		byID[ch.Id] = i
-	}
-	rows, err := db.Model(&ChannelTestSample{}).Select("channel_id, succeeded, latency_ms").Where("tested_at BETWEEN ? AND ?", now.Add(-window).Unix(), now.Unix()).Order("tested_at DESC, id DESC").Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	counts := make([]struct{ passed, total int }, len(channels))
-	for rows.Next() {
-		var id int
-		var ok bool
-		var ms int64
-		if err := rows.Scan(&id, &ok, &ms); err != nil {
-			return nil, err
-		}
-		i, exists := byID[id]
-		if !exists {
-			continue
-		}
-		ch := &out[i]
-		if counts[i].total == 0 {
-			ch.LatencyMs = &ms
-			ch.Status = "unhealthy"
-			if ok {
-				ch.Status = "healthy"
+	seen := make(map[string]struct{})
+	groups := make([]string, 0)
+	for _, ch := range channels {
+		for _, group := range splitChannelGroups(ch.Group) {
+			if _, dup := seen[group]; dup {
+				continue
 			}
-		}
-		counts[i].total++
-		if ok {
-			counts[i].passed++
-		}
-		if len(ch.History) < 60 {
-			ch.History = append(ch.History, PublicChannelStatusSample{Succeeded: ok, LatencyMs: ms})
+			seen[group] = struct{}{}
+			groups = append(groups, group)
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	for i, count := range counts {
-		if count.total == 0 {
-			continue
-		}
-		pct := 100 * float64(count.passed) / float64(count.total)
-		out[i].Availability = &pct
-		slices.Reverse(out[i].History)
-	}
-	return out, nil
+	slices.Sort(groups)
+	return groups, nil
 }

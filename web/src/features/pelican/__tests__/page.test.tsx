@@ -108,14 +108,14 @@ it('lays out every selected model of a group as one flat wall', async () => {
   expect(screen.getByText('model-a')).toBeVisible()
   expect(screen.getByText('model-b')).toBeVisible()
   expect(screen.getByText('model-c')).toBeVisible()
-  expect(screen.getByText('alpha')).toBeVisible()
-  expect(screen.getByText('beta')).toBeVisible()
-  expect(screen.getByText('gamma')).toBeVisible()
+  expect(screen.queryByText('alpha')).toBeNull()
+  expect(screen.queryByText('beta')).toBeNull()
+  expect(screen.queryByText('gamma')).toBeNull()
   expect(screen.queryByRole('heading', { name: 'alpha' })).toBeNull()
   expect(screen.getAllByText('Excluded').length).toBeGreaterThan(0)
-  // Channel, test time and duration share one line under the model name.
+  // The card hides the channel name; test time and duration share one line.
   expect(
-    within(screen.getAllByRole('article')[0]).getByTitle('alpha · #1 · — · —')
+    within(screen.getAllByRole('article')[0]).getByTitle('— · —')
   ).toBeVisible()
 })
 

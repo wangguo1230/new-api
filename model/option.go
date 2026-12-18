@@ -276,6 +276,19 @@ func validateOptionValue(key string, value string) error {
 	if key == operation_setting.ChannelTestConcurrencyOptionKey {
 		return operation_setting.ValidateChannelTestConcurrency(value)
 	}
+	if key == "channel_status_setting.poll_interval_minutes" {
+		return operation_setting.ValidateChannelStatusPollIntervalValue(value)
+	}
+	if key == "channel_status_setting.monitored_groups" {
+		if _, err := operation_setting.ParseMonitoredGroupsValue(value); err != nil {
+			return err
+		}
+	}
+	if key == "channel_status_setting.enabled" {
+		if _, err := strconv.ParseBool(value); err != nil {
+			return err
+		}
+	}
 	if key == operation_setting.LogMaxRangeDaysOptionKey {
 		return operation_setting.ValidateLogMaxRangeDays(value)
 	}

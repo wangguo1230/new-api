@@ -53,12 +53,16 @@ type PolicyBeforeLoad = (context: { params: { section: string } }) => void
 let queryClient: QueryClient
 let settings: RequestPolicySettings
 
+function stringifyOptionValue(value: unknown) {
+  return Array.isArray(value) ? JSON.stringify(value) : String(value)
+}
+
 function optionsResponse() {
   return {
     success: true,
     data: Object.entries(settings).map(([key, value]) => ({
       key,
-      value: String(value),
+      value: stringifyOptionValue(value),
     })),
   }
 }
@@ -158,7 +162,7 @@ beforeEach(() => {
             options: Object.fromEntries(
               Object.entries(settings).map(([key, value]) => [
                 key,
-                String(value),
+                stringifyOptionValue(value),
               ])
             ),
           },
@@ -168,6 +172,9 @@ beforeEach(() => {
     return {
       data: {
         success: true,
+        ...(url === '/api/status/channels?days=7'
+          ? { available_groups: ['default', 'vip'] }
+          : {}),
         data: {
           enabled: false,
           total: 0,

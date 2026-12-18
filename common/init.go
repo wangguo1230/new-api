@@ -190,6 +190,9 @@ func initConstantEnv() {
 	constant.StreamScannerMaxBufferMB = GetEnvOrDefault("STREAM_SCANNER_MAX_BUFFER_MB", 128)
 	// MaxRequestBodyMB 请求体最大大小（解压后），用于防止超大请求/zip bomb导致内存暴涨
 	constant.MaxRequestBodyMB = GetEnvOrDefault("MAX_REQUEST_BODY_MB", 128)
+	// Allow a 200 MiB file plus multipart framing on the streaming Files route.
+	// Honor an explicit global limit unless the operator sets a Files limit.
+	constant.MaxFileUploadMB = GetEnvOrDefault("MAX_FILE_UPLOAD_MB", GetEnvOrDefault("MAX_REQUEST_BODY_MB", 201))
 	constant.PluginMemoryLimitMB = GetEnvOrDefault("PLUGIN_MEMORY_LIMIT_MB", 512)
 	constant.AnonymousRequestBodyLimitKB = GetEnvOrDefault("ANONYMOUS_REQUEST_BODY_LIMIT_KB", 512)
 	// ForceStreamOption 覆盖请求参数，强制返回usage信息

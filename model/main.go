@@ -343,6 +343,8 @@ func migrateDB() error {
 	err := DB.AutoMigrate(
 		&Channel{},
 		&ChannelTestSample{},
+		&ChannelProbeLog{},
+		&ChannelStatusConfigLog{},
 		&ChannelReconcileSnapshot{},
 		&ChannelReconcileDaily{},
 		&ChannelReconcileKeyHistory{},
@@ -350,6 +352,7 @@ func migrateDB() error {
 		&PelicanGroupConfig{},
 		&PelicanNotifyConfig{},
 		&Token{},
+		&RelayFile{},
 		&User{},
 		&UserSession{},
 		&AuthFlow{},

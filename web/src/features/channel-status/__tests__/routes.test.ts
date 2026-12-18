@@ -32,7 +32,9 @@ it.each([
       )
     )
     const main = screen.getByRole('main')
-    expect(await within(main).findByText('No channels found')).toBeVisible()
+    expect(
+      await within(main).findByText('No monitored groups configured')
+    ).toBeVisible()
     expect(Boolean(screen.queryByRole('navigation', { name: 'Public' }))).toBe(
       hasPublicHeader
     )
