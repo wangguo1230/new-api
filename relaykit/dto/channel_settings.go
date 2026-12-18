@@ -43,6 +43,8 @@ type ChannelSettings struct {
 	// RequestPlugins lists the request plugin instances the channel binds,
 	// by instance id, in run order.
 	RequestPlugins []string `json:"request_plugins,omitempty"`
+	// FileUploadGroups restricts new Files uploads for these channel groups.
+	FileUploadGroups []string `json:"file_upload_groups,omitempty"`
 }
 
 // BindsTaskPlugin reports whether the channel is bound to the task plugin,

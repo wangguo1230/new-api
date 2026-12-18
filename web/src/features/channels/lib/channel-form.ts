@@ -28,6 +28,7 @@ import {
   CHANNEL_STATUS,
   ERROR_MESSAGES,
   FIELD_PASSTHROUGH_TYPES,
+  FILE_UPLOAD_CHANNEL_TYPES,
   MODEL_FETCHABLE_TYPES,
   OPENAI_FIELD_PASSTHROUGH_TYPES,
 } from '../constants'
@@ -214,6 +215,7 @@ export const channelFormSchema = z
     openai_organization: z.string().optional(),
     models: z.string().min(1, ERROR_MESSAGES.REQUIRED_MODELS),
     group: z.array(z.string()).min(1, ERROR_MESSAGES.REQUIRED_GROUP),
+    file_upload_groups: z.array(z.string()).optional(),
     // Models this channel contributes to the scheduled Pelican test. Kept as
     // a comma-separated string on the backend, like group.
     pelican_models: z.array(z.string()).optional(),
@@ -456,6 +458,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   openai_organization: '',
   models: '',
   group: ['default'],
+  file_upload_groups: [],
   pelican_models: [],
   model_mapping: '',
   priority: 0,
@@ -529,6 +532,7 @@ export function transformChannelToFormDefaults(
     task_plugin_key: '',
     task_extend_plugin_keys: [] as string[],
     request_plugins: [] as string[],
+    file_upload_groups: [] as string[],
     force_format: false,
     thinking_to_content: false,
     proxy: '',
@@ -552,6 +556,11 @@ export function transformChannelToFormDefaults(
       extraSettings = {
         task_plugin_key: parsed.task_plugin_key || '',
         task_extend_plugin_keys: readTaskExtendPluginKeys(channel.type, parsed),
+        file_upload_groups: Array.isArray(parsed.file_upload_groups)
+          ? parsed.file_upload_groups.filter(
+              (group: unknown): group is string => typeof group === 'string'
+            )
+          : [],
         request_plugins: Array.isArray(parsed.request_plugins)
           ? parsed.request_plugins.filter(
               (id: unknown): id is string => typeof id === 'string'
@@ -732,6 +741,13 @@ export function buildSettingJSON(formData: ChannelFormValues): string {
       formData.responses_websocket_enabled === true,
     system_prompt: formData.system_prompt || '',
     system_prompt_override: formData.system_prompt_override || false,
+  }
+
+  if (FILE_UPLOAD_CHANNEL_TYPES.has(formData.type)) {
+    const uploadGroups = formData.file_upload_groups?.filter((group) =>
+      formData.group.includes(group)
+    )
+    if (uploadGroups?.length) settingObj.file_upload_groups = uploadGroups
   }
 
   const protocol = normalizeHttpProtocol(formData.http_protocol)

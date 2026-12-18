@@ -215,6 +215,65 @@ func TestRelayFileTokenRouting(t *testing.T) {
 	assert.Equal(t, "Bearer low", requests[0].Header.Get("Authorization"))
 }
 
+func TestRelayFileFixedUploadGroups(t *testing.T) {
+	h := newRelayHarness(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.RelayFile{}))
+	ordinary := h.newChannel(constant.ChannelTypeOpenAI, "ordinary")
+	ordinary.Priority = common.GetPointer(int64(100))
+	h.install(t, ordinary)
+	fixed := h.newChannel(constant.ChannelTypeSub2API, "fixed")
+	fixed.Group = "default,private"
+	fixed.SetSetting(dto.ChannelSettings{FileUploadGroups: []string{"private"}})
+	require.NoError(t, fixed.Insert())
+	model.InitChannelCache()
+	ct, body := multipartRequest(t, map[string]string{"purpose": "user_data"}, formFile{"file", "clip.mp4", "video/mp4", []byte("video")})
+	h.upstream.respond = func(w http.ResponseWriter, _ int, r capturedRequest) {
+		if r.URL == "/v1/chat/completions" {
+			writeChat(w, r)
+			return
+		}
+		id := "file-" + strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		_, _ = io.WriteString(w, strings.Replace(fileReply, "file-abc", id, 1))
+	}
+	upload := func() relayOutcome { return h.send(t, "/v1/files", ct, body) }
+	first := upload()
+	require.Equal(t, 200, first.status, first.body)
+	assert.Equal(t, "file-ordinary", gjson.Get(first.body, "id").String())
+
+	fixed.SetSetting(dto.ChannelSettings{FileUploadGroups: []string{"default", "private"}})
+	require.NoError(t, model.DB.Model(fixed).Update("setting", fixed.Setting).Error)
+	model.InitChannelCache()
+	second := upload()
+	require.Equal(t, 200, second.status, second.body)
+	assert.Equal(t, "file-fixed", gjson.Get(second.body, "id").String())
+	meta := h.fileRequest(t, relayTestToken, "GET", "/v1/files/file-ordinary", "", "")
+	require.Equal(t, 200, meta.status, meta.body)
+	chat := h.post(t, "/v1/chat/completions", relayTestBody)
+	require.Equal(t, 200, chat.status, chat.body)
+	requests := h.upstream.captured()
+	require.Len(t, requests, 4)
+	assert.Equal(t, "Bearer ordinary", requests[2].Header.Get("Authorization"))
+	assert.Equal(t, "Bearer ordinary", requests[3].Header.Get("Authorization"))
+
+	preferred := h.newChannel(constant.ChannelTypeNewAPI, "preferred")
+	preferred.Priority = common.GetPointer(int64(50))
+	preferred.SetSetting(dto.ChannelSettings{FileUploadGroups: []string{"default"}})
+	require.NoError(t, preferred.Insert())
+	model.InitChannelCache()
+	third := upload()
+	require.Equal(t, 200, third.status, third.body)
+	assert.Equal(t, "file-preferred", gjson.Get(third.body, "id").String())
+
+	h.upstream.reset()
+	require.NoError(t, model.DB.Model(preferred).Update("status", common.ChannelStatusManuallyDisabled).Error)
+	require.NoError(t, model.UpdateAbilityStatus(preferred.Id, false))
+	require.NoError(t, model.DB.Model(fixed).Update("status", common.ChannelStatusManuallyDisabled).Error)
+	require.NoError(t, model.UpdateAbilityStatus(fixed.Id, false))
+	model.InitChannelCache()
+	assert.Equal(t, 503, upload().status)
+	assert.Empty(t, h.upstream.captured(), "a disabled fixed channel must not send the file to an unrelated upstream")
+}
+
 func TestRelayFileStreamingAndUploadLimit(t *testing.T) {
 	h := newRelayHarness(t)
 	require.NoError(t, model.DB.AutoMigrate(&model.RelayFile{}))

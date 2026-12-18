@@ -535,12 +535,20 @@ func TestRelayFileDatabaseMatrix(t *testing.T) {
 		ch := Channel{Name: "file-test", Type: constant.ChannelTypeOpenAI, Group: "default", Status: common.ChannelStatusEnabled, Models: "model-a", Key: "opaque"}
 		require.NoError(t, ch.Insert())
 		ctx := t.Context()
-		channels, abilities, err := EnabledChannelsForGroups(ctx, []string{"default"}, ch.Id, []int{constant.ChannelTypeOpenAI})
+		channels, abilities, err := FileChannelsForGroups(ctx, []string{"default"}, ch.Id)
 		require.NoError(t, err)
 		require.Len(t, channels, 1)
 		assert.Empty(t, channels[0].Key)
 		require.Len(t, abilities[ch.Id], 1)
 		assert.Equal(t, "model-a", abilities[ch.Id][0].Model)
+		ch.SetSetting(dto.ChannelSettings{FileUploadGroups: []string{"default"}})
+		require.NoError(t, db.Model(&ch).Updates(map[string]any{"setting": ch.Setting, "status": common.ChannelStatusManuallyDisabled}).Error)
+		require.NoError(t, UpdateAbilityStatus(ch.Id, false))
+		channels, abilities, err = FileChannelsForGroups(ctx, []string{"default"}, 0)
+		require.NoError(t, err)
+		require.Len(t, channels, 1)
+		assert.Equal(t, []string{"default"}, channels[0].GetSetting().FileUploadGroups)
+		assert.Empty(t, abilities[ch.Id])
 		rows := []RelayFile{
 			{UserID: 1, TokenID: 2, ChannelID: ch.Id, FileID: "file-A", GroupName: "default", CreatedAt: 100, Purpose: "user_data", Metadata: "音视频"},
 			{UserID: 1, TokenID: 2, ChannelID: ch.Id, FileID: "file-B", GroupName: "default", CreatedAt: 100, Purpose: "user_data"},

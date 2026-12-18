@@ -4,10 +4,34 @@ import (
 	"context"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"gorm.io/gorm"
 )
+
+var fileChannelTypes = []int{constant.ChannelTypeOpenAI, constant.ChannelTypeSub2API, constant.ChannelTypeNewAPI}
+
+func (channel *Channel) ValidateFileUploadGroups(fixed []string) error {
+	if len(fixed) == 0 {
+		return nil
+	}
+	if !slices.Contains(fileChannelTypes, channel.Type) {
+		return common.NewMessage("This channel type does not support file uploads.")
+	}
+	groups := channel.GetGroups()
+	if channel.Group == "" {
+		groups = []string{"default"}
+	}
+	for _, group := range fixed {
+		if strings.TrimSpace(group) == "" || !slices.Contains(groups, group) {
+			return common.NewMessage("Fixed upload groups must belong to this channel.")
+		}
+	}
+	return nil
+}
 
 // RelayFile holds only the upstream file descriptor and its routing information.
 // An upstream project may be shared by many unrelated gateway tokens.

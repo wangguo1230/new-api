@@ -53,23 +53,31 @@ func GetGroupEnabledModels(group string) []string {
 // PluginReadChannels retains the channel and group behind each visible
 // model. A model name alone cannot establish which plugin or project owns it.
 func PluginReadChannels(ctx context.Context, groups []string, pinnedID int) ([]Channel, map[int][]Ability, error) {
-	return EnabledChannelsForGroups(ctx, groups, pinnedID, []int{constant.ChannelTypeTaskPlugin})
+	return channelsForGroups(ctx, groups, pinnedID, []int{constant.ChannelTypeTaskPlugin}, false)
 }
 
-// EnabledChannelsForGroups discovers channels for endpoints that do not name a model.
-func EnabledChannelsForGroups(ctx context.Context, groups []string, pinnedID int, channelTypes []int) ([]Channel, map[int][]Ability, error) {
+// A disabled upload destination must remain visible to routing. Otherwise a
+// temporary outage could silently send a private upload to another provider.
+func FileChannelsForGroups(ctx context.Context, groups []string, pinnedID int) ([]Channel, map[int][]Ability, error) {
+	return channelsForGroups(ctx, groups, pinnedID, fileChannelTypes, pinnedID == 0)
+}
+
+func channelsForGroups(ctx context.Context, groups []string, pinnedID int, channelTypes []int, includeDisabled bool) ([]Channel, map[int][]Ability, error) {
 	if len(groups) == 0 {
 		return nil, nil, nil
 	}
 	db := DB.WithContext(ctx)
-	channels := db.Model(&Channel{}).Where("type IN ? AND status = ?", channelTypes, common.ChannelStatusEnabled)
+	channels := db.Model(&Channel{}).Where("type IN ?", channelTypes)
+	groupAbilities := db.Select("group", "model", "channel_id", "enabled").Where(map[string]any{"group": groups})
+	if !includeDisabled {
+		channels = channels.Where("status = ?", common.ChannelStatusEnabled)
+		groupAbilities = groupAbilities.Where("enabled = ?", true)
+	}
 	if pinnedID != 0 {
 		channels = channels.Where("id = ?", pinnedID)
 	}
 	var abilities []Ability
-	err := db.Select("group", "model", "channel_id").
-		Where(map[string]any{"group": groups, "enabled": true}).
-		Where("channel_id IN (?)", channels.Select("id")).Find(&abilities).Error
+	err := groupAbilities.Where("channel_id IN (?)", channels.Select("id")).Find(&abilities).Error
 	if err != nil {
 		return nil, nil, err
 	}
@@ -82,15 +90,18 @@ func EnabledChannelsForGroups(ctx context.Context, groups []string, pinnedID int
 		}
 		if _, seen := byChannel[ability.ChannelId]; !seen {
 			ids = append(ids, ability.ChannelId)
+			byChannel[ability.ChannelId] = nil
 		}
-		byChannel[ability.ChannelId] = append(byChannel[ability.ChannelId], ability)
+		if ability.Enabled {
+			byChannel[ability.ChannelId] = append(byChannel[ability.ChannelId], ability)
+		}
 	}
 	if len(ids) == 0 {
 		return nil, nil, nil
 	}
 	// Load credentials only for a selected upstream, never for discovery.
 	var result []Channel
-	err = channels.Select("id", "type", "base_url", "setting", "settings", "group", "models", "priority", "weight").
+	err = channels.Select("id", "type", "status", "base_url", "setting", "settings", "group", "models", "priority", "weight").
 		Where("id IN ?", ids).Find(&result).Error
 	return result, byChannel, err
 }

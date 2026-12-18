@@ -622,6 +622,11 @@ func validateChannel(channel *model.Channel, isAdd bool) error {
 	}
 
 	setting := channel.GetSetting()
+	if isAdd {
+		if err := channel.ValidateFileUploadGroups(setting.FileUploadGroups); err != nil {
+			return err
+		}
+	}
 	if len(setting.RequestPlugins) > 0 {
 		saved := map[string]bool{}
 		for _, instance := range request_plugin_setting.GetInstances() {
@@ -1397,16 +1402,25 @@ func UpdateChannel(c *gin.Context) {
 			return
 		}
 	}
-	// A type or setting left out keeps the stored one.
-	keptKey, keptType, keptPluginKey := originChannel.Key, channel.Type, channel.GetSetting().TaskPluginKey
+	// Validate partial edits against the fields that will remain after the update.
+	effective := channel.Channel
+	if effective.Type == 0 {
+		effective.Type = originChannel.Type
+	}
+	if effective.Group == "" {
+		effective.Group = originChannel.Group
+	}
+	if effective.Setting == nil {
+		effective.Setting = originChannel.Setting
+	}
+	keptSetting := effective.GetSetting()
+	if err := effective.ValidateFileUploadGroups(keptSetting.FileUploadGroups); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	keptKey, keptType, keptPluginKey := originChannel.Key, effective.Type, keptSetting.TaskPluginKey
 	if keyChanged {
 		keptKey = requestedKey
-	}
-	if keptType == 0 {
-		keptType = originChannel.Type
-	}
-	if !settingProvided {
-		keptPluginKey = originChannel.GetSetting().TaskPluginKey
 	}
 	if err := service.CheckSubmittedPluginCredentials(keptType, keptPluginKey, keptKey, originChannel.Key); err != nil {
 		common.ApiError(c, err)
