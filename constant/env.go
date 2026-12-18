@@ -10,6 +10,7 @@ var GetMediaToken bool
 var GetMediaTokenNotStream bool
 var UpdateTask bool
 var MaxRequestBodyMB int
+var MaxFileUploadMB int
 
 // PluginMemoryLimitMB is the memory the JavaScript of one plugin hook call may
 // keep, in MiB; 0 means no limit.

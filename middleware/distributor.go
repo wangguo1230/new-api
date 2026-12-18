@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -50,6 +51,26 @@ func Distribute() func(c *gin.Context) {
 		if err != nil {
 			abortWithOpenAiMessage(c, invalidRequestStatus(err), i18n.T(c, i18n.MsgDistributorInvalidRequest, map[string]any{"Error": err.Error()}))
 			return
+		}
+		switch requestPath {
+		case "/v1/responses", "/v1/responses/compact", "/v1/chat/completions", "/v1/completions":
+			if c.GetBool("relay_no_file_references") {
+				break
+			}
+			storage, readErr := common.GetBodyStorage(c)
+			if readErr != nil {
+				abortWithOpenAiMessage(c, invalidRequestStatus(readErr), i18n.T(c, i18n.MsgFileInvalid))
+				return
+			}
+			body, readErr := storage.Bytes()
+			if readErr != nil {
+				abortWithOpenAiMessage(c, invalidRequestStatus(readErr), i18n.T(c, i18n.MsgFileInvalid))
+				return
+			}
+			if _, fileErr := PinFileReferences(c, body, modelRequest.Model); fileErr != nil {
+				abortWithOpenAiMessage(c, fileErr.StatusCode, fileErr.Error(), fileErr.GetErrorCode())
+				return
+			}
 		}
 		_, pinned, _ := constraints.ResolvedPin()
 		if !pinned {
@@ -132,7 +153,11 @@ func Distribute() func(c *gin.Context) {
 			}
 		}
 		common.SetContextKey(c, constant.ContextKeyRequestStartTime, time.Now())
-		SetupContextForSelectedChannel(c, channel, modelRequest.Model)
+		_, fileBound := c.Get(fileTargetKey)
+		if setupErr := SetupContextForSelectedChannel(c, channel, modelRequest.Model); setupErr != nil && fileBound {
+			abortWithOpenAiMessage(c, setupErr.StatusCode, setupErr.Error(), setupErr.GetErrorCode())
+			return
+		}
 		c.Next()
 		if channel != nil && c.Writer != nil && c.Writer.Status() < http.StatusBadRequest {
 			service.RecordChannelAffinity(c, channel.Id)
@@ -318,6 +343,9 @@ func getModelFromJSONBody(c *gin.Context) (*ModelRequest, error) {
 	if keys.count > 1 {
 		return nil, errors.New("model must be provided once")
 	}
+	// Keep disk-backed prompts and base64 media on the streaming path when
+	// validation did not see a possible file_id or file_ids member.
+	c.Set("relay_no_file_references", !keys.fileKey)
 	values, err := common.ReadBodyJSONFields(storage, "model", "group")
 	if err != nil {
 		return nil, err
@@ -343,7 +371,7 @@ func getModelFromJSONBody(c *gin.Context) (*ModelRequest, error) {
 }
 
 // jsonModelKeyCounter counts top-level model keys while JSON validation reads
-// the body. An escaped spelling of "model" occupies at most 32 bytes with quotes.
+// the body. An escaped spelling of "file_ids" occupies at most 50 bytes with quotes.
 type jsonModelKeyCounter struct {
 	depth        int
 	rootObject   bool
@@ -351,7 +379,8 @@ type jsonModelKeyCounter struct {
 	escaped      bool
 	expectingKey bool
 	isKey        bool
-	key          [32]byte
+	key          [50]byte
+	fileKey      bool
 	keyLen       int
 	count        int
 }
@@ -379,8 +408,14 @@ func (c *jsonModelKeyCounter) Write(data []byte) (int, error) {
 			c.inString = false
 			if c.isKey {
 				var key string
-				if c.keyLen <= len(c.key) && common.Unmarshal(c.key[:c.keyLen], &key) == nil && key == "model" {
+				if c.depth == 1 && c.keyLen <= 32 && common.Unmarshal(c.key[:c.keyLen], &key) == nil && key == "model" {
 					c.count++
+				}
+				if c.keyLen >= 9 && c.keyLen <= len(c.key) {
+					name := c.key[1 : c.keyLen-1]
+					if bytes.EqualFold(name, []byte("file_id")) || bytes.EqualFold(name, []byte("file_ids")) || bytes.IndexByte(name, '\\') >= 0 {
+						c.fileKey = true
+					}
 				}
 				c.expectingKey = false
 				c.isKey = false
@@ -390,23 +425,22 @@ func (c *jsonModelKeyCounter) Write(data []byte) (int, error) {
 		switch current {
 		case '"':
 			c.inString = true
-			c.isKey = c.rootObject && c.depth == 1 && c.expectingKey
+			c.isKey = c.rootObject && c.expectingKey && (c.depth == 1 || !c.fileKey)
 			if c.isKey {
 				c.key[0], c.keyLen = '"', 1
 			}
 		case '{':
 			c.depth++
+			c.expectingKey = true
 			if c.depth == 1 {
-				c.rootObject, c.expectingKey = true, true
+				c.rootObject = true
 			}
 		case '[':
 			c.depth++
 		case '}', ']':
 			c.depth--
 		case ',':
-			if c.depth == 1 {
-				c.expectingKey = true
-			}
+			c.expectingKey = true
 		}
 	}
 	return len(data), nil
@@ -715,7 +749,7 @@ func SetupContextForSelectedChannel(c *gin.Context, channel *model.Channel, mode
 	common.SetContextKey(c, constant.ContextKeyChannelModelMapping, channel.GetModelMapping())
 	common.SetContextKey(c, constant.ContextKeyChannelStatusCodeMapping, channel.GetStatusCodeMapping())
 
-	key, index, newAPIError := channel.GetNextEnabledKey()
+	key, index, newAPIError := relayChannelKey(c, channel)
 	if newAPIError != nil {
 		return newAPIError
 	}

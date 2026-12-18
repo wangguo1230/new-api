@@ -352,6 +352,7 @@ func migrateDB() error {
 		&PelicanGroupConfig{},
 		&PelicanNotifyConfig{},
 		&Token{},
+		&RelayFile{},
 		&User{},
 		&UserSession{},
 		&AuthFlow{},

@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/andybalholm/brotli"
 	"github.com/gin-gonic/gin"
 	"github.com/klauspost/compress/zstd"
@@ -30,6 +31,10 @@ func DecompressRequestMiddleware() gin.HandlerFunc {
 			return
 		}
 		maxMB := constant.MaxRequestBodyMB
+		fileUpload := c.Request.Method == http.MethodPost && c.Request.URL.Path == "/v1/files"
+		if fileUpload && constant.MaxFileUploadMB > 0 {
+			maxMB = constant.MaxFileUploadMB
+		}
 		if maxMB <= 0 {
 			maxMB = 32
 		}
@@ -99,6 +104,14 @@ func DecompressRequestMiddleware() gin.HandlerFunc {
 
 		if decompressed {
 			c.Request.Header.Del("Content-Encoding")
+			if fileUpload {
+				c.Request.ContentLength = -1
+				c.Request.Header.Del("Content-Length")
+			}
+		}
+		if fileUpload && c.Request.ContentLength > maxBytes {
+			abortWithOpenAiMessage(c, http.StatusRequestEntityTooLarge, i18n.T(c, i18n.MsgFileTooLarge))
+			return
 		}
 
 		// Continue processing the request

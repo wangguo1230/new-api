@@ -71,6 +71,12 @@ func SetRelayRouter(router *gin.Engine) {
 	relayV1Router := router.Group("/v1")
 	relayV1Router.Use(middleware.RouteTag("relay"))
 	relayV1Router.Use(middleware.SystemPerformanceCheck())
+	// Preserve native plugin paths such as Hailuo's /v1/files/retrieve.
+	relayV1Router.GET("/files/:id", func(c *gin.Context) {
+		if c.Param("id") == "retrieve" {
+			defaultPluginDispatcher.dispatch(c)
+		}
+	}, middleware.TokenAuth(), middleware.ModelRequestRateLimit(), controller.RelayFile)
 	relayV1Router.Use(middleware.TokenAuth())
 	{
 		// Responses WebSocket route. Channel selection happens after the first
@@ -78,6 +84,10 @@ func SetRelayRouter(router *gin.Engine) {
 		relayV1Router.GET("/responses", controller.ResponsesWebSocket)
 	}
 	relayV1Router.Use(middleware.ModelRequestRateLimit())
+	relayV1Router.GET("/files", controller.ListRelayFiles)
+	relayV1Router.POST("/files", controller.RelayFile)
+	relayV1Router.DELETE("/files/:id", controller.RelayFile)
+	relayV1Router.GET("/files/:id/content", controller.RelayFile)
 	{
 		// WebSocket 路由（统一到 Relay）
 		wsRouter := relayV1Router.Group("")
@@ -167,10 +177,6 @@ func SetRelayRouter(router *gin.Engine) {
 
 		// not implemented
 		httpRouter.POST("/images/variations", controller.RelayNotImplemented)
-		httpRouter.GET("/files", controller.RelayNotImplemented)
-		httpRouter.POST("/files", controller.RelayNotImplemented)
-		httpRouter.DELETE("/files/:id", controller.RelayNotImplemented)
-		httpRouter.GET("/files/:id/content", controller.RelayNotImplemented)
 		httpRouter.POST("/fine-tunes", controller.RelayNotImplemented)
 		httpRouter.GET("/fine-tunes", controller.RelayNotImplemented)
 		httpRouter.GET("/fine-tunes/:id", controller.RelayNotImplemented)

@@ -53,11 +53,16 @@ func GetGroupEnabledModels(group string) []string {
 // PluginReadChannels retains the channel and group behind each visible
 // model. A model name alone cannot establish which plugin or project owns it.
 func PluginReadChannels(ctx context.Context, groups []string, pinnedID int) ([]Channel, map[int][]Ability, error) {
+	return EnabledChannelsForGroups(ctx, groups, pinnedID, []int{constant.ChannelTypeTaskPlugin})
+}
+
+// EnabledChannelsForGroups discovers channels for endpoints that do not name a model.
+func EnabledChannelsForGroups(ctx context.Context, groups []string, pinnedID int, channelTypes []int) ([]Channel, map[int][]Ability, error) {
 	if len(groups) == 0 {
 		return nil, nil, nil
 	}
 	db := DB.WithContext(ctx)
-	channels := db.Model(&Channel{}).Where("type = ? AND status = ?", constant.ChannelTypeTaskPlugin, common.ChannelStatusEnabled)
+	channels := db.Model(&Channel{}).Where("type IN ? AND status = ?", channelTypes, common.ChannelStatusEnabled)
 	if pinnedID != 0 {
 		channels = channels.Where("id = ?", pinnedID)
 	}

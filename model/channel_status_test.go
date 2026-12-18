@@ -527,3 +527,49 @@ func TestChannelProbeTokenDatabaseMatrix(t *testing.T) {
 		assert.Nil(t, token)
 	})
 }
+
+func TestRelayFileDatabaseMatrix(t *testing.T) {
+	runChannelDatabaseMatrix(t, "relay_file_test_", func(t *testing.T, db *gorm.DB) {
+		require.NoError(t, db.AutoMigrate(&RelayFile{}))
+		t.Cleanup(func() { assert.NoError(t, db.Migrator().DropTable(&RelayFile{})) })
+		ch := Channel{Name: "file-test", Type: constant.ChannelTypeOpenAI, Group: "default", Status: common.ChannelStatusEnabled, Models: "model-a", Key: "opaque"}
+		require.NoError(t, ch.Insert())
+		ctx := t.Context()
+		channels, abilities, err := EnabledChannelsForGroups(ctx, []string{"default"}, ch.Id, []int{constant.ChannelTypeOpenAI})
+		require.NoError(t, err)
+		require.Len(t, channels, 1)
+		assert.Empty(t, channels[0].Key)
+		require.Len(t, abilities[ch.Id], 1)
+		assert.Equal(t, "model-a", abilities[ch.Id][0].Model)
+		rows := []RelayFile{
+			{UserID: 1, TokenID: 2, ChannelID: ch.Id, FileID: "file-A", GroupName: "default", CreatedAt: 100, Purpose: "user_data", Metadata: "音视频"},
+			{UserID: 1, TokenID: 2, ChannelID: ch.Id, FileID: "file-B", GroupName: "default", CreatedAt: 100, Purpose: "user_data"},
+			{UserID: 1, TokenID: 2, ChannelID: ch.Id, FileID: "file-C", GroupName: "default", CreatedAt: 101, ExpiresAt: 102},
+			{UserID: 1, TokenID: 3, ChannelID: ch.Id, FileID: "file-A", GroupName: "default", CreatedAt: 103},
+		}
+		require.NoError(t, db.Create(&rows).Error)
+		scope := RelayFileScope{UserID: 1, TokenID: 2, Groups: []string{"default"}}
+		found, err := scope.Find(ctx, map[string]bool{"file-A": true, "file-B": true})
+		require.NoError(t, err)
+		assert.Len(t, found, 2)
+		for _, id := range []string{"file-a", "file-C", "../secret"} {
+			_, err = scope.Find(ctx, map[string]bool{id: true})
+			assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+		}
+		page, err := scope.List(ctx, "", "", false, 1)
+		require.NoError(t, err)
+		require.Len(t, page, 2)
+		assert.Equal(t, "file-B", page[0].FileID)
+		page, err = scope.List(ctx, page[0].FileID, "user_data", false, 1)
+		require.NoError(t, err)
+		require.Len(t, page, 1)
+		assert.Equal(t, "音视频", page[0].Metadata)
+		require.NoError(t, DeleteExpiredRelayFiles(102))
+		var remaining int64
+		require.NoError(t, db.Model(&RelayFile{}).Count(&remaining).Error)
+		assert.Equal(t, int64(3), remaining)
+		scope.UserID = 4
+		_, err = scope.Find(ctx, map[string]bool{"file-A": true})
+		assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	})
+}
