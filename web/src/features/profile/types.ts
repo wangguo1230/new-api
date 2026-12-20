@@ -120,6 +120,8 @@ export interface UserSettings {
   telegram_bot_token?: string
   /** Telegram chat ID */
   telegram_chat_id?: string
+  /** Bound Telegram username */
+  telegram_username?: string
   /** Accept unset model ratio model */
   accept_unset_model_ratio_model?: boolean
   /** Record IP log */

@@ -35,6 +35,8 @@ export interface ReconciliationDailyChannel {
   status: ReconciliationStatus
   reason: string
   balance_low?: boolean
+  duplicate_key?: boolean
+  duplicate_key_group?: number[]
 }
 
 export interface ReconciliationDailySummary {
@@ -135,6 +137,8 @@ export interface ReconciliationDifferenceRow {
   note: string
   manual_upstream_cost: number | null
   handled_at: number | null
+  duplicate_key?: boolean
+  duplicate_key_group?: number[]
 }
 
 export interface ReconciliationDifferences {

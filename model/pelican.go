@@ -18,11 +18,18 @@ const (
 	// PelicanHistoryLimit is how many runs of one model of one channel are kept.
 	PelicanHistoryLimit = 7
 
+	// PelicanTestLogLimit is how many audit log rows are kept.
+	PelicanTestLogLimit = 5000
+
 	PelicanDefaultIntervalMinutes = 1440
 	PelicanMinIntervalMinutes     = 1
 	PelicanMaxIntervalMinutes     = 10080
 
 	PelicanNotifyConfigId = 1
+	PelicanPromptConfigId = 1
+
+	PelicanPromptMaxLength = 4000
+	PelicanDefaultPrompt   = "Create a single HTML file containing an SVG animation of a pelican riding a bicycle."
 )
 
 // ErrPelicanGroupRunning reports a user group whose pelican test is already in
@@ -71,6 +78,93 @@ type PelicanArtwork struct {
 	Svg        PelicanSVG `json:"-"`
 	DurationMs int64      `json:"duration_ms"`
 	CreatedAt  int64      `json:"created_at" gorm:"bigint;index:idx_pelican_artwork_lookup,priority:3"`
+}
+
+// PelicanPromptConfig stores the drawing prompt sent to every model. There is
+// only one row (id = 1); an empty table means the built-in default prompt.
+type PelicanPromptConfig struct {
+	Id     int    `json:"id" gorm:"primaryKey"`
+	Prompt string `json:"prompt" gorm:"type:text"`
+}
+
+// GetPelicanPrompt returns the configured prompt, falling back to the built-in
+// default when it has never been changed.
+func GetPelicanPrompt() (string, error) {
+	config := &PelicanPromptConfig{Id: PelicanPromptConfigId}
+	err := DB.First(config, "id = ?", PelicanPromptConfigId).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return PelicanDefaultPrompt, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	prompt := strings.TrimSpace(config.Prompt)
+	if prompt == "" {
+		return PelicanDefaultPrompt, nil
+	}
+	return prompt, nil
+}
+
+func SavePelicanPrompt(prompt string) error {
+	config := &PelicanPromptConfig{
+		Id:     PelicanPromptConfigId,
+		Prompt: strings.TrimSpace(prompt),
+	}
+	return DB.Save(config).Error
+}
+
+// PelicanTestLog is one test attempt kept for the admin audit view. Unlike
+// artwork it stores the failure detail, and it is not deleted when the artwork
+// history is cleared.
+type PelicanTestLog struct {
+	Id          int64  `json:"id" gorm:"primaryKey"`
+	GroupName   string `json:"group" gorm:"column:group_name;type:varchar(64);index:idx_pelican_test_log_created,priority:2"`
+	ChannelId   int    `json:"channel_id" gorm:"index:idx_pelican_test_log_created,priority:3"`
+	ChannelName string `json:"channel_name" gorm:"type:varchar(255)"`
+	ModelName   string `json:"model" gorm:"column:model_name;type:varchar(255)"`
+	Status      string `json:"status" gorm:"type:varchar(32)"`
+	DurationMs  int64  `json:"duration_ms"`
+	Detail      string `json:"detail" gorm:"type:text"`
+	CreatedAt   int64  `json:"created_at" gorm:"bigint;index:idx_pelican_test_log_created,priority:1"`
+}
+
+// SavePelicanTestLog stores one audit row and keeps only the newest
+// PelicanTestLogLimit rows.
+func SavePelicanTestLog(entry *PelicanTestLog) error {
+	tx := DB.Begin()
+	if tx.Error != nil {
+		return tx.Error
+	}
+	if err := tx.Create(entry).Error; err != nil {
+		tx.Rollback()
+		return err
+	}
+	var staleIds []int64
+	err := tx.Model(&PelicanTestLog{}).
+		Order("created_at desc, id desc").
+		Offset(PelicanTestLogLimit).
+		Pluck("id", &staleIds).Error
+	if err != nil {
+		tx.Rollback()
+		return err
+	}
+	if len(staleIds) > 0 {
+		if err := tx.Where("id IN ?", staleIds).Delete(&PelicanTestLog{}).Error; err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit().Error
+}
+
+// PelicanTestLogList returns the newest audit rows first.
+func PelicanTestLogList(limit int) ([]*PelicanTestLog, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	var logs []*PelicanTestLog
+	err := DB.Order("created_at desc, id desc").Limit(limit).Find(&logs).Error
+	return logs, err
 }
 
 func NormalizePelicanInterval(minutes int) int {

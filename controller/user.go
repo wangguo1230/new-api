@@ -19,6 +19,7 @@ import (
 	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/QuantumNous/new-api/constant"
 
@@ -1438,17 +1439,18 @@ func UpdateUserSetting(c *gin.Context) {
 		}
 	}
 
-	// 如果是Telegram类型，验证Bot Token和Chat ID
+	// 如果是Telegram类型，验证Chat ID；用户未填写 Bot Token 时使用管理员配置的通知机器人
 	if req.QuotaWarningType == dto.NotifyTypeTelegram {
 		req.TelegramBotToken = strings.TrimSpace(req.TelegramBotToken)
 		req.TelegramChatId = strings.TrimSpace(req.TelegramChatId)
-		if req.TelegramBotToken == "" || req.TelegramChatId == "" {
-			common.ApiErrorT(c, "Telegram bot token and chat ID cannot be empty")
-			return
-		}
-		botId, secret, ok := strings.Cut(req.TelegramBotToken, ":")
-		if !ok || botId == "" || secret == "" || strings.ContainsAny(req.TelegramBotToken, " \t\r\n/?#") {
-			common.ApiErrorT(c, "Invalid Telegram bot token")
+		if req.TelegramBotToken != "" {
+			botId, secret, ok := strings.Cut(req.TelegramBotToken, ":")
+			if !ok || botId == "" || secret == "" || strings.ContainsAny(req.TelegramBotToken, " \t\r\n/?#") {
+				common.ApiErrorT(c, "Invalid Telegram bot token")
+				return
+			}
+		} else if strings.TrimSpace(system_setting.TelegramNotifyBotToken) == "" {
+			common.ApiErrorT(c, "Telegram bot is not configured by the administrator")
 			return
 		}
 		if strings.ContainsAny(req.TelegramChatId, " \t\r\n") {
@@ -1482,12 +1484,12 @@ func UpdateUserSetting(c *gin.Context) {
 		}
 	}
 
-	// 只保留所选通知方式的配置，其他方式的配置清空
+	// 只保留所选通知方式的配置，其他方式的配置清空；Telegram 绑定关系保留，切换方式后无需重新绑定
 	settings.WebhookUrl, settings.WebhookSecret = "", ""
 	settings.NotificationEmail = ""
 	settings.BarkUrl = ""
 	settings.GotifyUrl, settings.GotifyToken, settings.GotifyPriority = "", "", 0
-	settings.TelegramBotToken, settings.TelegramChatId = "", ""
+	settings.TelegramBotToken = ""
 	switch req.QuotaWarningType {
 	case dto.NotifyTypeWebhook:
 		settings.WebhookUrl = req.WebhookUrl
@@ -1506,8 +1508,16 @@ func UpdateUserSetting(c *gin.Context) {
 			settings.GotifyPriority = req.GotifyPriority
 		}
 	case dto.NotifyTypeTelegram:
+		if req.TelegramChatId != "" {
+			if req.TelegramChatId != settings.TelegramChatId {
+				settings.TelegramUsername = ""
+			}
+			settings.TelegramChatId = req.TelegramChatId
+		} else if strings.TrimSpace(settings.TelegramChatId) == "" {
+			common.ApiErrorT(c, "Please bind your Telegram account first")
+			return
+		}
 		settings.TelegramBotToken = req.TelegramBotToken
-		settings.TelegramChatId = req.TelegramChatId
 	}
 
 	// 更新用户设置

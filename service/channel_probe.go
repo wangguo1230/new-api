@@ -32,8 +32,9 @@ type channelProbeChatResponse struct {
 	Error   *struct{}  `json:"error"`
 }
 
-// RunChannelProbe tries eligible chat models in ascending price order,
-// stopping at the first success and saving one result per group.
+// RunChannelProbe probes every configured group once: the model configured for
+// the group is tried first, then the remaining eligible chat models in
+// ascending price order, stopping at the first success.
 func RunChannelProbe(ctx context.Context, trigger string) (map[string]any, error) {
 	setting := operation_setting.GetChannelStatusSetting()
 	summary := map[string]any{
@@ -56,7 +57,7 @@ func RunChannelProbe(ctx context.Context, trigger string) (map[string]any, error
 		if err := ctx.Err(); err != nil {
 			return summary, err
 		}
-		models := model.CheapestModelsForGroup(group)
+		models := probeCandidateModels(group, setting.MonitoredModels[group])
 		if probeChannelGroup(ctx, client, baseURL, group, trigger, models) {
 			summary["succeeded"] = summary["succeeded"].(int) + 1
 		} else {
@@ -72,6 +73,20 @@ func channelProbeBaseURL() string {
 		port = strconv.Itoa(*common.Port)
 	}
 	return "http://127.0.0.1:" + port
+}
+
+func probeCandidateModels(group, configured string) []string {
+	candidates := make([]string, 0)
+	configured = strings.TrimSpace(configured)
+	if configured != "" {
+		candidates = append(candidates, configured)
+	}
+	for _, name := range model.ChatModelsForGroup(group) {
+		if name != configured {
+			candidates = append(candidates, name)
+		}
+	}
+	return candidates
 }
 
 func probeChannelGroup(ctx context.Context, client *http.Client, baseURL, group, trigger string, models []string) bool {

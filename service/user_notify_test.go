@@ -244,4 +244,21 @@ func TestTelegramNotifySendsMessageToChat(t *testing.T) {
 	mutex.Unlock()
 	err := NotifyUser(7001, "", setting, notify)
 	require.ErrorContains(t, err, "chat not found")
+
+	previousNotifyBotToken := system_setting.TelegramNotifyBotToken
+	t.Cleanup(func() { system_setting.TelegramNotifyBotToken = previousNotifyBotToken })
+	system_setting.TelegramNotifyBotToken = "999999:NOTIFY-BOT"
+	sharedBotSetting := dto.UserSetting{
+		NotifyType:     dto.NotifyTypeTelegram,
+		TelegramChatId: "-1001234567890",
+	}
+	mutex.Lock()
+	ok = true
+	mutex.Unlock()
+	require.NoError(t, NotifyUser(7001, "", sharedBotSetting, notify))
+	mutex.Lock()
+	path, form = gotPath, gotForm
+	mutex.Unlock()
+	assert.Equal(t, "/bot999999:NOTIFY-BOT/sendMessage", path)
+	assert.Equal(t, "-1001234567890", form.Get("chat_id"))
 }

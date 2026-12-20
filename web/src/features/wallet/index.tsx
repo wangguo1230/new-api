@@ -31,6 +31,7 @@ import { PaymentConfirmDialog } from './components/dialogs/payment-confirm-dialo
 import { TransferDialog } from './components/dialogs/transfer-dialog'
 import { RechargeFormCard } from './components/recharge-form-card'
 import { SubscriptionPlansCard } from './components/subscription-plans-card'
+import { WalletAlertCard } from './components/wallet-alert-card'
 import { WalletStatsCard } from './components/wallet-stats-card'
 import { DEFAULT_DISCOUNT_RATE, PAYMENT_TYPES } from './constants'
 import {
@@ -289,6 +290,20 @@ export function Wallet(props: WalletProps) {
         <SectionPageLayout.Content>
           <div className='mx-auto flex w-full max-w-7xl flex-col gap-4 sm:gap-5'>
             <WalletStatsCard user={user} loading={userLoading} />
+
+            <WalletAlertCard
+              user={user}
+              loading={userLoading}
+              quotaRemindEnabled={status?.quota_remind_enabled !== false}
+              quotaRemindThreshold={
+                Number(status?.quota_remind_threshold) || 1000
+              }
+              telegramNotifyEnabled={Boolean(status?.telegram_notify_enabled)}
+              telegramNotifyBotName={
+                (status?.telegram_notify_bot_name as string) || ''
+              }
+              onSaved={fetchUser}
+            />
 
             <div
               className={

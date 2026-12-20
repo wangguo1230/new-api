@@ -282,6 +282,23 @@ function ChannelsTable(props: ChannelsTableProps) {
                     {channel.balance_low && (
                       <Badge variant='destructive'>{t('Low balance')}</Badge>
                     )}
+                    {channel.duplicate_key && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Badge variant='secondary'>{t('Shared key')}</Badge>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          {t(
+                            'Cost is counted once and split by local usage across {{channels}}',
+                            {
+                              channels: (channel.duplicate_key_group ?? [])
+                                .map((id) => `#${id}`)
+                                .join(' / '),
+                            }
+                          )}
+                        </TooltipContent>
+                      </Tooltip>
+                    )}
                     {(channel.key_rotation_count ?? 0) > 0 && (
                       <Button
                         type='button'
@@ -512,7 +529,7 @@ function DuplicateKeyWarning(props: DuplicateKeyWarningProps) {
         <p className='text-sm font-medium'>{t('Duplicate upstream keys')}</p>
         <p className='text-muted-foreground text-xs'>
           {t(
-            'Channels sharing one upstream key report the same upstream usage, so their losses are overstated.'
+            'Channels sharing one upstream key report the same usage; the shared cost is counted once and split by local usage.'
           )}
         </p>
         <ul className='space-y-1 text-xs'>

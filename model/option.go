@@ -88,6 +88,8 @@ func InitOptionMap() {
 	common.OptionMap["WorkerUrl"] = system_setting.WorkerUrl
 	common.OptionMap["WorkerValidKey"] = system_setting.WorkerValidKey
 	common.OptionMap["WorkerAllowHttpImageRequestEnabled"] = strconv.FormatBool(system_setting.WorkerAllowHttpImageRequestEnabled)
+	common.OptionMap["TelegramNotifyBotName"] = system_setting.TelegramNotifyBotName
+	common.OptionMap["TelegramNotifyBotToken"] = system_setting.TelegramNotifyBotToken
 	common.OptionMap["PayAddress"] = ""
 	common.OptionMap["CustomCallbackAddress"] = ""
 	common.OptionMap["EpayId"] = ""
@@ -281,6 +283,11 @@ func validateOptionValue(key string, value string) error {
 	}
 	if key == "channel_status_setting.monitored_groups" {
 		if _, err := operation_setting.ParseMonitoredGroupsValue(value); err != nil {
+			return err
+		}
+	}
+	if key == "channel_status_setting.monitored_models" {
+		if _, err := operation_setting.ParseMonitoredModelsValue(value); err != nil {
 			return err
 		}
 	}
@@ -542,6 +549,10 @@ func updateOptionMap(key string, value string) (err error) {
 		system_setting.WorkerUrl = value
 	case "WorkerValidKey":
 		system_setting.WorkerValidKey = value
+	case "TelegramNotifyBotName":
+		system_setting.TelegramNotifyBotName = value
+	case "TelegramNotifyBotToken":
+		system_setting.TelegramNotifyBotToken = value
 	case "PayAddress":
 		operation_setting.PayAddress = value
 	case "Chats":

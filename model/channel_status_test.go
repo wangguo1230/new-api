@@ -131,6 +131,9 @@ func setChannelStatusSettingForTest(t *testing.T, setting operation_setting.Chan
 	groupsJSON, err := common.Marshal(setting.MonitoredGroups)
 	require.NoError(t, err)
 	require.True(t, handleConfigUpdate("channel_status_setting.monitored_groups", string(groupsJSON)))
+	modelsJSON, err := common.Marshal(setting.MonitoredModels)
+	require.NoError(t, err)
+	require.True(t, handleConfigUpdate("channel_status_setting.monitored_models", string(modelsJSON)))
 	require.True(t, handleConfigUpdate("channel_status_setting.poll_interval_minutes", strconv.Itoa(setting.PollIntervalMinutes)))
 }
 

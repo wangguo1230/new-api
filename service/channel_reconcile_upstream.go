@@ -87,6 +87,11 @@ type Sub2APIUsageRange struct {
 	Daily           map[string]float64
 	BalanceUsd      *float64
 	Raw             map[string]any
+	// WindowStart and WindowEnd bound the dates the upstream daily_usage
+	// response can cover. Sub2API returns a rolling window of the most recent
+	// `days` days ending today and ignores start_date/end_date for daily_usage.
+	WindowStart string
+	WindowEnd   string
 }
 
 type upstreamTypeCacheEntry struct {
@@ -270,31 +275,56 @@ func FetchNewAPIUsage(channel *model.Channel) (*UpstreamQuotaUsage, error) {
 	}, nil
 }
 
+func sub2APIUsageLocation(timezone string) *time.Location {
+	if trimmed := strings.TrimSpace(timezone); trimmed != "" {
+		if loc, err := time.LoadLocation(trimmed); err == nil {
+			return loc
+		}
+	}
+	return GetReconcileLocation()
+}
+
 // FetchSub2APIUsageRange queries the Sub2API usage API for a date range.
 // start_date and end_date are inclusive and formatted as YYYY-MM-DD.
+//
+// Sub2API's daily_usage only honours `days`: it always returns a rolling window
+// of the most recent `days` days ending today in the requested timezone and
+// ignores start_date/end_date. We therefore ask for enough days to reach
+// startDate (capped at 90) and report the covered window so callers can tell a
+// missing day apart from a day the upstream cannot provide.
 func FetchSub2APIUsageRange(channel *model.Channel, startDate, endDate, timezone string) (*Sub2APIUsageRange, error) {
 	baseURL, err := upstreamBaseURL(channel)
 	if err != nil {
 		return nil, err
 	}
-	start, err := time.Parse("2006-01-02", startDate)
+	start, err := time.Parse(reconcileTimeFormat, startDate)
 	if err != nil {
 		return nil, fmt.Errorf("invalid start_date %q: %v", startDate, err)
 	}
-	end, err := time.Parse("2006-01-02", endDate)
+	end, err := time.Parse(reconcileTimeFormat, endDate)
 	if err != nil {
 		return nil, fmt.Errorf("invalid end_date %q: %v", endDate, err)
 	}
 	if start.After(end) {
 		return nil, errors.New("start_date must not be after end_date")
 	}
-	days := int(end.Sub(start).Hours()/24) + 1
+
+	loc := sub2APIUsageLocation(timezone)
+	today := time.Now().In(loc).Format(reconcileTimeFormat)
+	todayDate, err := time.Parse(reconcileTimeFormat, today)
+	if err != nil {
+		return nil, err
+	}
+	days := int(todayDate.Sub(start).Hours()/24) + 1
 	if days < 1 {
 		days = 1
 	}
 	if days > sub2APIMaxDailyWindow {
 		days = sub2APIMaxDailyWindow
 	}
+	windowStart := todayDate.AddDate(0, 0, -(days - 1)).Format(reconcileTimeFormat)
+	windowEnd := today
+
 	values := url.Values{}
 	values.Set("start_date", startDate)
 	values.Set("end_date", endDate)
@@ -342,29 +372,36 @@ func FetchSub2APIUsageRange(channel *model.Channel, startDate, endDate, timezone
 		if date == "" {
 			continue
 		}
-		daily[date] = item.ActualCost
 		dailyTotal += item.ActualCost
-	}
-	// The in-range cost comes from the daily_usage buckets. model_stats and
-	// usage.total are cumulative for the whole key and ignore the date
-	// parameters, so they must not decide the total while per-day data exists.
-	total := dailyTotal
-	if len(usage.DailyUsage) == 0 {
-		loc := GetReconcileLocation()
-		if trimmed := strings.TrimSpace(timezone); trimmed != "" {
-			if parsed, err := time.LoadLocation(trimmed); err == nil {
-				loc = parsed
-			}
+		// The rolling window also contains days outside the requested range;
+		// keep only requested dates so the total matches the query.
+		if date < startDate || date > endDate {
+			continue
 		}
-		today := time.Now().In(loc).Format(reconcileTimeFormat)
-		switch {
-		case usage.Usage != nil && usage.Usage.Today != nil && endDate == today:
+		daily[date] += item.ActualCost
+	}
+	total := 0.0
+	for _, cost := range daily {
+		total += cost
+	}
+	usedModelStats := false
+	// The in-range cost comes from the daily_usage buckets. model_stats is
+	// filtered by start_date/end_date and only exposes a whole-range total, so
+	// it is used as a total fallback when daily_usage is empty and never split
+	// across days. usage.today only describes today.
+	if len(usage.DailyUsage) == 0 {
+		if startDate == today && endDate == today && usage.Usage != nil && usage.Usage.Today != nil {
 			total = usage.Usage.Today.ActualCost
-		case usage.Usage == nil || usage.Usage.Today == nil:
-			// Older upstream builds only expose cumulative model stats; keep them
-			// as a last resort when the response has no per-day buckets at all.
+			daily[today] = total
+		} else if len(usage.ModelStats) > 0 {
+			var modelTotal float64
 			for _, item := range usage.ModelStats {
-				total += item.ActualCost
+				modelTotal += item.ActualCost
+			}
+			total = modelTotal
+			usedModelStats = true
+			if startDate == endDate && startDate >= windowStart && startDate <= windowEnd {
+				daily[startDate] = total
 			}
 		}
 	}
@@ -375,8 +412,13 @@ func FetchSub2APIUsageRange(channel *model.Channel, startDate, endDate, timezone
 	}
 	raw := map[string]any{
 		"daily_usage_count":    len(usage.DailyUsage),
+		"daily_usage_in_range": len(daily),
 		"daily_usage_total":    dailyTotal,
+		"requested_days":       days,
+		"window_start":         windowStart,
+		"window_end":           windowEnd,
 		"model_stats_count":    len(usage.ModelStats),
+		"model_stats_fallback": usedModelStats,
 		"remaining_present":    usage.Remaining != nil,
 		"balance_present":      usage.Balance != nil,
 		"subscription_present": usage.Subscription != nil,
@@ -401,6 +443,8 @@ func FetchSub2APIUsageRange(channel *model.Channel, startDate, endDate, timezone
 		Daily:           daily,
 		BalanceUsd:      balance,
 		Raw:             raw,
+		WindowStart:     windowStart,
+		WindowEnd:       windowEnd,
 	}, nil
 }
 

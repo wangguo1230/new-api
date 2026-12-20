@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { SystemBehaviorSection } from '../general/system-behavior-section'
 import { EmailSettingsSection } from '../integrations/email-settings-section'
 import { MonitoringSettingsSection } from '../integrations/monitoring-settings-section'
+import { TelegramNotifySettingsSection } from '../integrations/telegram-notify-settings-section'
 import { WorkerSettingsSection } from '../integrations/worker-settings-section'
 import { LogSettingsSection } from '../maintenance/log-settings-section'
 import { PerformanceSection } from '../maintenance/performance-section'
@@ -79,6 +80,18 @@ const OPERATIONS_SECTIONS = [
           SMTPStartTLSEnabled: settings.SMTPStartTLSEnabled,
           SMTPInsecureSkipVerify: settings.SMTPInsecureSkipVerify,
           SMTPForceAuthLogin: settings.SMTPForceAuthLogin,
+        }}
+      />
+    ),
+  },
+  {
+    id: 'telegram',
+    titleKey: 'Telegram Notifications',
+    build: (settings: OperationsSettings) => (
+      <TelegramNotifySettingsSection
+        defaultValues={{
+          TelegramNotifyBotName: settings.TelegramNotifyBotName,
+          TelegramNotifyBotToken: settings.TelegramNotifyBotToken,
         }}
       />
     ),

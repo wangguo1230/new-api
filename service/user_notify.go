@@ -136,6 +136,9 @@ func NotifyUserWithType(userId int, userEmail string, userSetting dto.UserSettin
 		return sendGotifyNotify(gotifyUrl, gotifyToken, userSetting.GotifyPriority, data)
 	case dto.NotifyTypeTelegram:
 		botToken := userSetting.TelegramBotToken
+		if botToken == "" {
+			botToken = system_setting.TelegramNotifyBotToken
+		}
 		chatId := userSetting.TelegramChatId
 		if botToken == "" || chatId == "" {
 			common.SysLog(common.LogText("user %d has no telegram bot token or chat id, skip sending telegram", userId))

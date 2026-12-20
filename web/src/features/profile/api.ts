@@ -229,6 +229,44 @@ export async function startTelegramBind(): Promise<
 }
 
 // ============================================================================
+// Telegram Notification Binding APIs
+// ============================================================================
+
+export interface TelegramNotifyBindLink {
+  bind_url: string
+  expires_in: number
+}
+
+export interface TelegramNotifyBindStatus {
+  bound: boolean
+  username: string
+}
+
+export async function createTelegramNotifyBindLink(): Promise<
+  ApiResponse<TelegramNotifyBindLink>
+> {
+  const res = await api.post('/api/user/telegram/bind')
+  return res.data
+}
+
+export async function getTelegramNotifyBindStatus(): Promise<
+  ApiResponse<TelegramNotifyBindStatus>
+> {
+  const res = await api.get('/api/user/telegram/bind/status')
+  return res.data
+}
+
+export async function unbindTelegramNotify(): Promise<ApiResponse> {
+  const res = await api.post('/api/user/telegram/unbind')
+  return res.data
+}
+
+export async function sendTelegramTestNotify(): Promise<ApiResponse> {
+  const res = await api.post('/api/user/telegram/test')
+  return res.data
+}
+
+// ============================================================================
 // Login Session APIs
 // ============================================================================
 

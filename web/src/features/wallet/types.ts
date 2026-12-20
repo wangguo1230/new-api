@@ -242,6 +242,10 @@ export interface UserWalletData {
   aff_count: number
   /** User group */
   group: string
+  /** Account email */
+  email?: string
+  /** User settings JSON string */
+  setting?: string
 }
 
 /**
