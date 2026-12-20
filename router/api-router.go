@@ -63,6 +63,7 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.GET("/ratio_config", middleware.CriticalRateLimit(), controller.GetRatioConfig)
 
 		apiRouter.POST("/stripe/webhook", anonymousRequestBodyLimit, controller.StripeWebhook)
+		apiRouter.POST("/telegram/webhook", anonymousRequestBodyLimit, controller.TelegramNotifyWebhook)
 		apiRouter.POST("/creem/webhook", anonymousRequestBodyLimit, controller.CreemWebhook)
 		apiRouter.POST("/waffo/webhook", anonymousRequestBodyLimit, controller.WaffoWebhook)
 		// :env separates test vs prod URLs so the operator can register each
@@ -134,6 +135,10 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.POST("/waffo-pancake/pay", middleware.CriticalRateLimit(), controller.RequestWaffoPancakePay)
 				selfRoute.POST("/aff_transfer", middleware.UserCriticalRateLimit("aff-transfer"), controller.TransferAffQuota)
 				selfRoute.PUT("/setting", controller.UpdateUserSetting)
+				selfRoute.POST("/telegram/bind", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.CreateTelegramBindLink)
+				selfRoute.GET("/telegram/bind/status", controller.GetTelegramBindStatus)
+				selfRoute.POST("/telegram/unbind", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.UnbindTelegram)
+				selfRoute.POST("/telegram/test", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.SendTelegramTestNotify)
 
 				// 2FA routes
 				selfRoute.GET("/2fa/status", controller.Get2FAStatus)
@@ -394,6 +399,7 @@ func SetApiRouter(router *gin.Engine) {
 		groupRoute.Use(middleware.AdminAuth())
 		{
 			groupRoute.GET("/", controller.GetGroups)
+			groupRoute.GET("/diagnostics", controller.GetGroupDiagnostics)
 		}
 
 		prefillGroupRoute := apiRouter.Group("/prefill_group")

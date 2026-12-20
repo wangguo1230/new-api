@@ -32,8 +32,13 @@ type ChannelReconcileDaily struct {
 	Note               string   `json:"note" gorm:"type:text"`
 	ManualUpstreamCost *float64 `json:"manual_upstream_cost"`
 	HandledAt          *int64   `json:"handled_at"`
-	CreatedAt          int64    `json:"created_at" gorm:"autoCreateTime;column:created_at"`
-	UpdatedAt          int64    `json:"updated_at" gorm:"autoUpdateTime;column:updated_at"`
+	// DuplicateKey fields are derived on read: the channel shares its upstream
+	// key with other channels and the shared cost is only billed once. They are
+	// never persisted so stored readings stay raw.
+	DuplicateKey      bool  `json:"duplicate_key" gorm:"-"`
+	DuplicateKeyGroup []int `json:"duplicate_key_group,omitempty" gorm:"-"`
+	CreatedAt         int64 `json:"created_at" gorm:"autoCreateTime;column:created_at"`
+	UpdatedAt         int64 `json:"updated_at" gorm:"autoUpdateTime;column:updated_at"`
 }
 
 func (ChannelReconcileDaily) TableName() string {

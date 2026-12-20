@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -31,11 +32,9 @@ import (
 	"gorm.io/gorm"
 )
 
-const pelicanPrompt = `Create a single HTML file containing an SVG animation of a pelican riding a bicycle.`
-
 const pelicanMaxSVGBytes = 600 << 10
 
-const pelicanModelTimeout = 3 * time.Minute
+const pelicanModelTimeout = 10 * time.Minute
 
 var pelicanUnsupportedChannelTypes = []int{
 	constant.ChannelTypeMidjourney,
@@ -524,7 +523,7 @@ func pelicanResponseText(body []byte) string {
 // differently, so all known spellings are sent; a strict upstream that rejects
 // an unknown field gets a retry without that field. Only max_tokens is set
 // because some providers reject it together with max_completion_tokens.
-func newPelicanChatRequest(modelName string, withThinkingHints bool) *dto.GeneralOpenAIRequest {
+func newPelicanChatRequest(modelName string, withThinkingHints bool, prompt string) *dto.GeneralOpenAIRequest {
 	maxTokens := uint(8192)
 	stream := false
 	request := &dto.GeneralOpenAIRequest{
@@ -532,7 +531,7 @@ func newPelicanChatRequest(modelName string, withThinkingHints bool) *dto.Genera
 		Stream:    &stream,
 		MaxTokens: &maxTokens,
 		Messages: []dto.Message{
-			{Role: "user", Content: pelicanPrompt},
+			{Role: "user", Content: prompt},
 		},
 	}
 	if withThinkingHints {
@@ -548,6 +547,29 @@ type pelicanCallResult struct {
 	status     string
 	svg        string
 	durationMs int64
+	detail     string
+}
+
+// pelicanBodyExcerpt collapses whitespace and keeps a short prefix so an
+// upstream response can be stored in the audit log without growing too large.
+func pelicanBodyExcerpt(body string) string {
+	text := strings.Join(strings.Fields(body), " ")
+	runes := []rune(text)
+	if len(runes) > 500 {
+		return string(runes[:500]) + "..."
+	}
+	return text
+}
+
+// pelicanFailureDetail describes why one attempt failed for the audit log.
+func pelicanFailureDetail(stage string, err error, timedOut bool) string {
+	if timedOut {
+		return fmt.Sprintf("timed out after %s at stage %s", pelicanModelTimeout, stage)
+	}
+	if err == nil {
+		return fmt.Sprintf("failed at stage %s", stage)
+	}
+	return fmt.Sprintf("stage=%s: %v", stage, err)
 }
 
 // pelicanThinkingHintCount is the number of known spellings of the
@@ -590,15 +612,20 @@ func clearPelicanThinkingHint(request *dto.GeneralOpenAIRequest, body string) st
 
 // callPelicanModel sends the prompt to one fixed channel and returns its
 // answer. It never retries on another channel and never changes health state.
-func callPelicanModel(ctx context.Context, channel *model.Channel, modelName string, testUserID int) pelicanCallResult {
+func callPelicanModel(ctx context.Context, channel *model.Channel, modelName string, testUserID int, prompt string) pelicanCallResult {
 	if !pelicanModelSupported(modelName) {
-		return pelicanCallResult{status: model.PelicanStatusUnsupported}
+		return pelicanCallResult{status: model.PelicanStatusUnsupported, detail: "model does not accept text prompts"}
 	}
 
 	tik := time.Now()
 	fail := func(stage string, err error) pelicanCallResult {
 		common.SysLog(common.LogText("pelican call failed: channel_id=%d model=%s stage=%s error=%v", channel.Id, modelName, stage, err))
-		return pelicanCallResult{status: model.PelicanStatusFailed, durationMs: time.Since(tik).Milliseconds()}
+		timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded)
+		return pelicanCallResult{
+			status:     model.PelicanStatusFailed,
+			durationMs: time.Since(tik).Milliseconds(),
+			detail:     pelicanFailureDetail(stage, err, timedOut),
+		}
 	}
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -618,7 +645,7 @@ func callPelicanModel(ctx context.Context, channel *model.Channel, modelName str
 		return fail("setup_channel", newAPIError)
 	}
 
-	request := newPelicanChatRequest(modelName, true)
+	request := newPelicanChatRequest(modelName, true, prompt)
 
 	info, err := relaycommon.GenRelayInfo(c, types.RelayFormatOpenAI, request, nil)
 	if err != nil {
@@ -716,7 +743,7 @@ func callPelicanModel(ctx context.Context, channel *model.Channel, modelName str
 		common.SysLog(common.LogText("pelican upstream non-200: channel_id=%d model=%s status=%d body=%s", channel.Id, modelName, httpResp.StatusCode, string(body)))
 		httpResp.Body = io.NopCloser(bytes.NewReader(body))
 		_ = service.RelayErrorHandler(c.Request.Context(), httpResp, true)
-		return fail("upstream_status", fmt.Errorf("status %d", httpResp.StatusCode))
+		return fail("upstream_status", fmt.Errorf("status %d: %s", httpResp.StatusCode, pelicanBodyExcerpt(string(body))))
 	}
 	if _, respErr := adaptor.DoResponse(c, httpResp, info); respErr != nil {
 		return fail("do_response", respErr)
@@ -726,7 +753,7 @@ func callPelicanModel(ctx context.Context, channel *model.Channel, modelName str
 	durationMs := time.Since(tik).Milliseconds()
 	if !ok {
 		common.SysLog(common.LogText("pelican response without svg: channel_id=%d model=%s body=%.600s", channel.Id, modelName, w.Body.String()))
-		return fail("extract_svg", nil)
+		return fail("extract_svg", fmt.Errorf("no usable SVG in the response: %s", pelicanBodyExcerpt(w.Body.String())))
 	}
 	return pelicanCallResult{status: model.PelicanStatusSuccess, svg: svg, durationMs: durationMs}
 }
@@ -791,6 +818,10 @@ func RunPelicanGroup(ctx context.Context, group string) (pelicanRunSummary, erro
 	if err != nil {
 		return summary, err
 	}
+	prompt, err := model.GetPelicanPrompt()
+	if err != nil {
+		return summary, err
+	}
 
 	for _, channel := range channels {
 		if ctx.Err() != nil {
@@ -814,10 +845,10 @@ func RunPelicanGroup(ctx context.Context, group string) (pelicanRunSummary, erro
 				return summary, nil
 			}
 
-			result := pelicanCallResult{status: model.PelicanStatusUnsupported}
+			result := pelicanCallResult{status: model.PelicanStatusUnsupported, detail: "channel type does not support text prompts"}
 			if pelicanChannelTypeSupported(channel.Type) {
 				callCtx, cancel := context.WithTimeout(ctx, pelicanModelTimeout)
-				result = callPelicanModel(callCtx, channel, modelName, testUserID)
+				result = callPelicanModel(callCtx, channel, modelName, testUserID, prompt)
 				cancel()
 			}
 			if ctx.Err() != nil {
@@ -827,16 +858,33 @@ func RunPelicanGroup(ctx context.Context, group string) (pelicanRunSummary, erro
 				return summary, nil
 			}
 
+			createdAt := common.GetTimestamp()
 			artwork := &model.PelicanArtwork{
 				ChannelId:  channel.Id,
 				ModelName:  modelName,
 				Status:     result.status,
 				Svg:        model.PelicanSVG(result.svg),
 				DurationMs: result.durationMs,
-				CreatedAt:  common.GetTimestamp(),
+				CreatedAt:  createdAt,
 			}
+			artworkSaved := true
 			if err := model.SavePelicanArtwork(artwork); err != nil {
+				artworkSaved = false
 				common.SysLog(common.LogText("failed to save pelican artwork: channel_id=%d model=%s error=%v", channel.Id, modelName, err))
+			}
+			if err := model.SavePelicanTestLog(&model.PelicanTestLog{
+				GroupName:   group,
+				ChannelId:   channel.Id,
+				ChannelName: channel.Name,
+				ModelName:   modelName,
+				Status:      result.status,
+				DurationMs:  result.durationMs,
+				Detail:      result.detail,
+				CreatedAt:   createdAt,
+			}); err != nil {
+				common.SysLog(common.LogText("failed to save pelican test log: channel_id=%d model=%s error=%v", channel.Id, modelName, err))
+			}
+			if !artworkSaved {
 				continue
 			}
 			switch result.status {
@@ -1354,6 +1402,52 @@ func GetPelicanOverview(c *gin.Context) {
 	}})
 }
 
+type pelicanTestLogItem struct {
+	Id          int64  `json:"id"`
+	Group       string `json:"group"`
+	ChannelId   int    `json:"channel_id"`
+	ChannelName string `json:"channel_name"`
+	ModelName   string `json:"model"`
+	Status      string `json:"status"`
+	DurationMs  int64  `json:"duration_ms"`
+	Detail      string `json:"detail"`
+	CreatedAt   int64  `json:"created_at"`
+}
+
+// GetPelicanTestLogs returns the newest test audit rows, including the failure
+// detail of each attempt.
+func GetPelicanTestLogs(c *gin.Context) {
+	limit := 200
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed <= 0 {
+			common.ApiErrorMsg(c, "limit must be a positive number")
+			return
+		}
+		limit = min(parsed, 1000)
+	}
+	logs, err := model.PelicanTestLogList(limit)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	items := make([]pelicanTestLogItem, 0, len(logs))
+	for _, entry := range logs {
+		items = append(items, pelicanTestLogItem{
+			Id:          entry.Id,
+			Group:       entry.GroupName,
+			ChannelId:   entry.ChannelId,
+			ChannelName: entry.ChannelName,
+			ModelName:   entry.ModelName,
+			Status:      entry.Status,
+			DurationMs:  entry.DurationMs,
+			Detail:      entry.Detail,
+			CreatedAt:   entry.CreatedAt,
+		})
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": items})
+}
+
 type pelicanHistoryClearRequest struct {
 	ChannelIds []int `json:"channel_ids"`
 }
@@ -1562,10 +1656,16 @@ func GetPelicanConfig(c *gin.Context) {
 	if notify.NotifyTypes == nil {
 		notify.NotifyTypes = []string{}
 	}
+	prompt, err := model.GetPelicanPrompt()
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
 		"groups": items,
 		"admins": admins,
 		"notify": notify,
+		"prompt": prompt,
 	}})
 }
 
@@ -1747,4 +1847,31 @@ func UpdatePelicanNotifyConfig(c *gin.Context) {
 		"admin_ids":    adminIds,
 		"notify_types": types,
 	}})
+}
+
+type pelicanPromptRequest struct {
+	Prompt string `json:"prompt"`
+}
+
+// UpdatePelicanPrompt saves the drawing prompt sent to every model.
+func UpdatePelicanPrompt(c *gin.Context) {
+	request := pelicanPromptRequest{}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	prompt := strings.TrimSpace(request.Prompt)
+	if prompt == "" {
+		common.ApiErrorMsg(c, "prompt is required")
+		return
+	}
+	if utf8.RuneCountInString(prompt) > model.PelicanPromptMaxLength {
+		common.ApiErrorMsg(c, fmt.Sprintf("prompt must be at most %d characters", model.PelicanPromptMaxLength))
+		return
+	}
+	if err := model.SavePelicanPrompt(prompt); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"prompt": prompt}})
 }

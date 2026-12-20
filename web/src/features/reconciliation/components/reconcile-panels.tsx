@@ -186,7 +186,12 @@ function DifferenceRowEditor(props: DifferenceRowEditorProps) {
     <TableRow className={cn(props.row.handled_at != null && 'opacity-60')}>
       <TableCell className='tabular-nums'>{props.row.date}</TableCell>
       <TableCell>
-        <div className='font-medium'>{props.row.channel_name}</div>
+        <div className='flex flex-wrap items-center gap-1.5'>
+          <span className='font-medium'>{props.row.channel_name}</span>
+          {props.row.duplicate_key && (
+            <Badge variant='secondary'>{t('Shared key')}</Badge>
+          )}
+        </div>
         <div className='text-muted-foreground text-xs'>
           #{props.row.channel_id}
         </div>

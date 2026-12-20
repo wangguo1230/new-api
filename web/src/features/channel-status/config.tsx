@@ -17,6 +17,7 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Combobox } from '@/components/ui/combobox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -34,8 +35,12 @@ import { cn } from '@/lib/utils'
 const configSchema = z.object({
   enabled: z.boolean(),
   monitored_groups: z.array(z.string()).default([]),
+  monitored_models: z.record(z.string(), z.string()).default({}),
   poll_interval_minutes: z.number(),
   available_groups: z.array(z.string()).default([]),
+  available_models: z
+    .record(z.string(), z.array(z.string()).catch([]))
+    .default({}),
   default_poll_interval_minutes: z.number().default(5),
   min_poll_interval_minutes: z.number().default(1),
   max_poll_interval_minutes: z.number().default(1440),
@@ -72,6 +77,7 @@ const configLogSchema = z.object({
 const snapshotSchema = z.object({
   enabled: z.boolean().optional(),
   monitored_groups: z.array(z.string()).optional(),
+  monitored_models: z.record(z.string(), z.string()).optional(),
   poll_interval_minutes: z.number().optional(),
 })
 
@@ -186,6 +192,14 @@ function SnapshotView({ raw }: { raw: string | null | undefined }) {
   const groups = snapshot.monitored_groups?.length
     ? snapshot.monitored_groups.join(', ')
     : '—'
+  const models = snapshot.monitored_groups?.length
+    ? snapshot.monitored_groups
+        .map(
+          (group) =>
+            `${group}: ${snapshot.monitored_models?.[group] || '—'}`
+        )
+        .join('; ')
+    : '—'
   return (
     <div className='space-y-0.5 text-xs'>
       <div>
@@ -193,6 +207,9 @@ function SnapshotView({ raw }: { raw: string | null | undefined }) {
       </div>
       <div className='break-all'>
         {t('Monitored groups')}: {groups}
+      </div>
+      <div className='break-all'>
+        {t('Probe models')}: {models}
       </div>
       <div>
         {t('Poll interval (minutes)')}:{' '}
@@ -231,12 +248,16 @@ export function ChannelStatusConfigPage() {
 
   const [enabled, setEnabled] = useState(true)
   const [selectedGroups, setSelectedGroups] = useState<string[]>([])
+  const [selectedModels, setSelectedModels] = useState<Record<string, string>>(
+    {}
+  )
   const [intervalInput, setIntervalInput] = useState('5')
 
   useEffect(() => {
     if (!configQuery.data) return
     setEnabled(configQuery.data.enabled)
     setSelectedGroups(configQuery.data.monitored_groups)
+    setSelectedModels(configQuery.data.monitored_models ?? {})
     setIntervalInput(String(configQuery.data.poll_interval_minutes))
   }, [configQuery.data])
 
@@ -253,6 +274,19 @@ export function ChannelStatusConfigPage() {
     return [...new Set([...available, ...selectedGroups])].sort()
   }, [configQuery.data?.available_groups, selectedGroups])
 
+  const availableModels = configQuery.data?.available_models ?? {}
+  const missingModel = selectedGroups.some(
+    (group) => !(selectedModels[group] ?? '').trim()
+  )
+
+  function modelOptionsForGroup(group: string) {
+    const models = availableModels[group] ?? []
+    const selected = selectedModels[group]
+    const list =
+      selected && !models.includes(selected) ? [selected, ...models] : models
+    return list.map((modelName) => ({ value: modelName, label: modelName }))
+  }
+
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!intervalValid) {
@@ -263,9 +297,19 @@ export function ChannelStatusConfigPage() {
           })
         )
       }
+      if (missingModel) {
+        throw new Error(
+          t('Select a probe model for every monitored group')
+        )
+      }
+      const monitoredModels: Record<string, string> = {}
+      for (const group of selectedGroups) {
+        monitoredModels[group] = selectedModels[group]
+      }
       const result = await api.put('/api/channel-status/config', {
         enabled,
         monitored_groups: selectedGroups,
+        monitored_models: monitoredModels,
         poll_interval_minutes: parsedInterval,
       })
       requireServerSuccess(result.data)
@@ -309,6 +353,13 @@ export function ChannelStatusConfigPage() {
       }
       return current.filter((item) => item !== group)
     })
+    if (!checked) {
+      setSelectedModels((current) => {
+        const next = { ...current }
+        delete next[group]
+        return next
+      })
+    }
   }
 
   if (configQuery.isPending) {
@@ -335,7 +386,7 @@ export function ChannelStatusConfigPage() {
         </h1>
         <p className='text-muted-foreground mt-1 max-w-3xl text-sm leading-relaxed'>
           {t(
-            'Configure which groups are probed and the polling interval, and review probe and configuration logs. Each probe uses an API key matching the group and the cheapest chat model in that group, then sends one request to measure latency.'
+            'Configure which groups are probed and the probe model for each group, the polling interval, and review probe and configuration logs.'
           )}
         </p>
       </header>
@@ -364,25 +415,56 @@ export function ChannelStatusConfigPage() {
               )}
             </p>
             {allGroups.length ? (
-              <div className='grid gap-2 sm:grid-cols-2 lg:grid-cols-3'>
-                {allGroups.map((group) => (
-                  <Label
-                    key={group}
-                    className='flex items-center gap-2 rounded-lg border border-slate-200/70 px-3 py-2 font-normal dark:border-white/10'
-                  >
-                    <Checkbox
-                      checked={selectedGroups.includes(group)}
-                      onCheckedChange={(checked) =>
-                        toggleGroup(group, checked === true)
-                      }
-                    />
-                    <span className='truncate'>{group}</span>
-                  </Label>
-                ))}
+              <div className='grid items-start gap-2 sm:grid-cols-2 lg:grid-cols-3'>
+                {allGroups.map((group) => {
+                  const isSelected = selectedGroups.includes(group)
+                  return (
+                    <div
+                      key={group}
+                      className='rounded-lg border border-slate-200/70 px-3 py-2 dark:border-white/10'
+                    >
+                      <Label className='flex items-center gap-2 font-normal'>
+                        <Checkbox
+                          checked={isSelected}
+                          onCheckedChange={(checked) =>
+                            toggleGroup(group, checked === true)
+                          }
+                        />
+                        <span className='truncate'>{group}</span>
+                      </Label>
+                      {isSelected && (
+                        <div className='mt-2'>
+                          <Combobox
+                            options={modelOptionsForGroup(group)}
+                            value={selectedModels[group] ?? ''}
+                            onValueChange={(value) =>
+                              setSelectedModels((current) => ({
+                                ...current,
+                                [group]: value ?? '',
+                              }))
+                            }
+                            placeholder={t('Select probe model')}
+                            searchPlaceholder={t('Search models')}
+                            emptyText={t(
+                              'No chat models available for this group'
+                            )}
+                            className='w-full'
+                            aria-label={`${group} ${t('Probe model')}`}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
             ) : (
               <p className='text-muted-foreground text-sm'>
                 {t('No groups available')}
+              </p>
+            )}
+            {missingModel && (
+              <p className='text-xs text-rose-600'>
+                {t('Select a probe model for every monitored group')}
               </p>
             )}
           </div>
@@ -412,7 +494,9 @@ export function ChannelStatusConfigPage() {
             <Button
               type='button'
               onClick={() => saveMutation.mutate()}
-              disabled={saveMutation.isPending || !intervalValid}
+              disabled={
+                saveMutation.isPending || !intervalValid || missingModel
+              }
             >
               <Save aria-hidden className='size-4' />
               {t('Save configuration')}

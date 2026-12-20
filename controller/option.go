@@ -224,6 +224,20 @@ func UpdateOption(c *gin.Context) {
 			return
 		}
 	}
+	if option.Key == "TelegramNotifyBotToken" {
+		token := strings.TrimSpace(option.Value.(string))
+		if token != "" {
+			botId, secret, ok := strings.Cut(token, ":")
+			if !ok || botId == "" || secret == "" || strings.ContainsAny(token, " \t\r\n/?#") {
+				common.ApiErrorT(c, "Invalid Telegram bot token")
+				return
+			}
+		}
+		option.Value = token
+	}
+	if option.Key == "TelegramNotifyBotName" {
+		option.Value = strings.TrimSpace(option.Value.(string))
+	}
 	switch option.Key {
 	case "GitHubOAuthEnabled":
 		if option.Value == "true" && common.GitHubClientId == "" {
@@ -431,6 +445,13 @@ func UpdateOption(c *gin.Context) {
 			common.ApiError(c, err)
 		}
 		return
+	}
+	if option.Key == "TelegramNotifyBotToken" {
+		go func() {
+			if err := service.ConfigureTelegramWebhook(); err != nil {
+				common.SysError(common.LogText("failed to configure telegram webhook: %s", err.Error()))
+			}
+		}()
 	}
 	// 出于安全考虑只记录被修改的配置项名称，不记录配置值（可能含密钥等敏感信息）。
 	recordManageAudit(c, "option.update", map[string]any{

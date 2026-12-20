@@ -1,7 +1,9 @@
 package controller
 
 import (
+	"context"
 	"encoding/xml"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -205,7 +207,7 @@ func TestExtractPelicanSVGAnswerShapes(t *testing.T) {
 // switch, and the plain variant used for the fallback retry must not carry any
 // of them.
 func TestPelicanChatRequestThinkingHints(t *testing.T) {
-	withHints := newPelicanChatRequest("deepseek-v4.1-flash", true)
+	withHints := newPelicanChatRequest("deepseek-v4.1-flash", true, model.PelicanDefaultPrompt)
 	assert.Equal(t, "none", withHints.ReasoningEffort)
 	assert.NotNil(t, withHints.THINKING)
 	assert.NotNil(t, withHints.ChatTemplateKwargs)
@@ -214,7 +216,7 @@ func TestPelicanChatRequestThinkingHints(t *testing.T) {
 	assert.JSONEq(t, `{"enable_thinking":false}`, string(withHints.ChatTemplateKwargs))
 	assert.Equal(t, "false", string(withHints.EnableThinking))
 
-	plain := newPelicanChatRequest("deepseek-v4.1-flash", false)
+	plain := newPelicanChatRequest("deepseek-v4.1-flash", false, model.PelicanDefaultPrompt)
 	assert.Empty(t, plain.ReasoningEffort)
 	assert.Nil(t, plain.THINKING)
 	assert.Nil(t, plain.ChatTemplateKwargs)
@@ -230,7 +232,7 @@ func TestPelicanChatRequestThinkingHints(t *testing.T) {
 // error body. Only that switch may be dropped, and enable_thinking must not be
 // mistaken for the plain thinking switch.
 func TestClearPelicanThinkingHint(t *testing.T) {
-	request := newPelicanChatRequest("deepseek-v4.1-flash", true)
+	request := newPelicanChatRequest("deepseek-v4.1-flash", true, model.PelicanDefaultPrompt)
 
 	hint := clearPelicanThinkingHint(request, `{"error":{"message":"Unknown parameter: chat_template_kwargs"}}`)
 	assert.Equal(t, "chat_template_kwargs", hint)
@@ -249,8 +251,38 @@ func TestClearPelicanThinkingHint(t *testing.T) {
 
 	hint = clearPelicanThinkingHint(request, `{"error":{"message":"model not found"}}`)
 	assert.Empty(t, hint, "an unrelated rejection leaves every switch untouched")
-	plain := newPelicanChatRequest("deepseek-v4.1-flash", false)
+	plain := newPelicanChatRequest("deepseek-v4.1-flash", false, model.PelicanDefaultPrompt)
 	assert.Empty(t, clearPelicanThinkingHint(plain, `unknown field "thinking"`))
+}
+
+func TestNewPelicanChatRequestUsesConfiguredPrompt(t *testing.T) {
+	request := newPelicanChatRequest("gpt-6.3-astra", true, "draw a cat")
+	require.Len(t, request.Messages, 1)
+	assert.Equal(t, "draw a cat", request.Messages[0].Content)
+}
+
+func TestUpdatePelicanPromptSavesAndReadsPrompt(t *testing.T) {
+	previousDB := model.DB
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.PelicanPromptConfig{}))
+	model.DB = db
+	t.Cleanup(func() { model.DB = previousDB })
+
+	prompt, err := model.GetPelicanPrompt()
+	require.NoError(t, err)
+	assert.Equal(t, model.PelicanDefaultPrompt, prompt)
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPut, "/api/channel/pelican/prompt", strings.NewReader(`{"prompt":"  draw a pelican with a hat  "}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	UpdatePelicanPrompt(c)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	prompt, err = model.GetPelicanPrompt()
+	require.NoError(t, err)
+	assert.Equal(t, "draw a pelican with a hat", prompt)
 }
 
 // The artwork wall reads the running mark from the same lock the scheduler and
@@ -383,6 +415,62 @@ func TestBuildPelicanOverviewChannelReasons(t *testing.T) {
 	channelDisabled := findOverviewModel(t, buildPelicanOverviewChannel(true, &disabledChannel, byModel), "selected")
 	assert.True(t, channelDisabled.Visible)
 	assert.Equal(t, "channel_disabled", channelDisabled.Reason)
+}
+
+func TestPelicanFailureDetail(t *testing.T) {
+	assert.Equal(t, "timed out after 10m0s at stage do_request", pelicanFailureDetail("do_request", context.DeadlineExceeded, true))
+	assert.Contains(t, pelicanFailureDetail("extract_svg", errors.New("no usable SVG"), false), "stage=extract_svg")
+	assert.Equal(t, "failed at stage do_request", pelicanFailureDetail("do_request", nil, false))
+}
+
+// The audit log endpoint must return the newest rows with channel, model and
+// failure detail so operators can see why a run failed.
+func TestGetPelicanTestLogsReturnsNewestFirstWithDetail(t *testing.T) {
+	previousDB := model.DB
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.PelicanTestLog{}))
+	model.DB = db
+	t.Cleanup(func() { model.DB = previousDB })
+
+	require.NoError(t, db.Create(&model.PelicanTestLog{
+		GroupName:   "GPT Pro",
+		ChannelId:   127,
+		ChannelName: "熊哥",
+		ModelName:   "gpt-6.3-astra",
+		Status:      model.PelicanStatusSuccess,
+		DurationMs:  17000,
+		CreatedAt:   100,
+	}).Error)
+	require.NoError(t, db.Create(&model.PelicanTestLog{
+		GroupName:   "GPT Pro",
+		ChannelId:   127,
+		ChannelName: "熊哥",
+		ModelName:   "gpt-6.3-astra",
+		Status:      model.PelicanStatusFailed,
+		DurationMs:  300000,
+		Detail:      "timed out after 10m0s at stage do_request",
+		CreatedAt:   200,
+	}).Error)
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/channel/pelican/logs?limit=10", nil)
+	GetPelicanTestLogs(c)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	var response struct {
+		Success bool                 `json:"success"`
+		Data    []pelicanTestLogItem `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+	require.True(t, response.Success)
+	require.Len(t, response.Data, 2)
+	assert.Equal(t, "failed", response.Data[0].Status)
+	assert.Equal(t, "timed out after 10m0s at stage do_request", response.Data[0].Detail)
+	assert.Equal(t, "熊哥", response.Data[0].ChannelName)
+	assert.Equal(t, "gpt-6.3-astra", response.Data[0].ModelName)
+	assert.Equal(t, "success", response.Data[1].Status)
 }
 
 // Clearing history must remove records of disabled channels only, leaving an

@@ -277,9 +277,9 @@ func FindProbeTokenForGroup(group string, modelName string) (*Token, error) {
 	return best, nil
 }
 
-// CheapestModelsForGroup returns the group's chat-capable models sorted by
-// price ascending, so the probe can try the cheapest usable one first.
-func CheapestModelsForGroup(group string) []string {
+// ChatModelsForGroup returns the group's chat-capable models sorted by price
+// ascending, for the admin page to pick a probe model from.
+func ChatModelsForGroup(group string) []string {
 	groupModels := GetGroupEnabledModels(group)
 	if len(groupModels) == 0 {
 		return nil

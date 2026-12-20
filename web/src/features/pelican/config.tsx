@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BellRing, Bird, Play, Save } from 'lucide-react'
+import { BellRing, Bird, FileText, Play, Save } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -19,10 +19,12 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Textarea } from '@/components/ui/textarea'
 import { api } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
+import { PelicanLogsPanel } from './logs'
 import { PelicanResultsPanel } from './results'
 import {
   PELICAN_DEFAULT_INTERVAL,
@@ -30,6 +32,7 @@ import {
   PELICAN_MAX_INTERVAL,
   PELICAN_MIN_INTERVAL,
   PELICAN_NOTIFY_TYPES,
+  PELICAN_PROMPT_MAX_LENGTH,
   pelicanConfigResponseSchema,
   type PelicanConfig,
   type PelicanConfigChannel,
@@ -290,6 +293,82 @@ function GroupCard({
   )
 }
 
+function PromptCard({
+  config,
+  onChanged,
+}: {
+  config: PelicanConfig
+  onChanged: () => void
+}) {
+  const { t } = useTranslation()
+  const [prompt, setPrompt] = useState(config.prompt)
+
+  useEffect(() => {
+    setPrompt(config.prompt)
+  }, [config.prompt])
+
+  const trimmed = prompt.trim()
+  const length = [...trimmed].length
+  const tooLong = length > PELICAN_PROMPT_MAX_LENGTH
+  const dirty = trimmed !== config.prompt.trim()
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const result = await api.put('/api/channel/pelican/prompt', {
+        prompt: trimmed,
+      })
+      requireServerSuccess(result.data)
+    },
+    onSuccess: () => {
+      toast.success(t('Prompt saved'))
+      onChanged()
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  })
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className='flex items-center gap-2 text-base'>
+          <FileText aria-hidden className='size-4' />
+          {t('Test prompt')}
+        </CardTitle>
+        <CardDescription>
+          {t('The prompt sent to every model during the Pelican test.')}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className='space-y-3'>
+        <Textarea
+          value={prompt}
+          onChange={(event) => setPrompt(event.target.value)}
+          aria-label={t('Test prompt')}
+          className='font-mono text-sm'
+        />
+        <div className='flex flex-wrap items-center justify-between gap-2'>
+          <span
+            className={cn(
+              'text-xs tabular-nums',
+              tooLong ? 'text-destructive' : 'text-muted-foreground'
+            )}
+          >
+            {length} / {PELICAN_PROMPT_MAX_LENGTH}
+          </span>
+          <Button
+            size='sm'
+            onClick={() => saveMutation.mutate()}
+            disabled={
+              length === 0 || tooLong || !dirty || saveMutation.isPending
+            }
+          >
+            <Save aria-hidden className='size-4' />
+            {t('Save prompt')}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
 function NotifyCard({
   config,
   onChanged,
@@ -512,6 +591,7 @@ export function PelicanConfigPage() {
         <TabsList>
           <TabsTrigger value='settings'>{t('Test settings')}</TabsTrigger>
           <TabsTrigger value='results'>{t('Results overview')}</TabsTrigger>
+          <TabsTrigger value='logs'>{t('Audit log')}</TabsTrigger>
         </TabsList>
         <TabsContent value='settings' className='space-y-5'>
           {query.data.groups.length > 0 && (
@@ -537,6 +617,7 @@ export function PelicanConfigPage() {
             </div>
           )}
           {groupsContent}
+          <PromptCard config={query.data} onChanged={onChanged} />
           <NotifyCard config={query.data} onChanged={onChanged} />
           <footer className='text-muted-foreground mt-8 text-xs leading-relaxed'>
             {t(
@@ -551,6 +632,9 @@ export function PelicanConfigPage() {
         </TabsContent>
         <TabsContent value='results'>
           <PelicanResultsPanel />
+        </TabsContent>
+        <TabsContent value='logs'>
+          <PelicanLogsPanel />
         </TabsContent>
       </Tabs>
     </div>

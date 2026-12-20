@@ -20,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/go-redis/redis/v8"
 
@@ -668,6 +669,7 @@ func TestUpdateUserSettingKeepsWhatTheRequestLeavesOut(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		role        int
+		globalToken string
 		body        string
 		wantSuccess bool
 		want        dto.UserSetting
@@ -708,6 +710,23 @@ func TestUpdateUserSettingKeepsWhatTheRequestLeavesOut(t *testing.T) {
 			}),
 		},
 		{
+			name:        "telegram channel uses the administrator notification bot when the user leaves the token empty",
+			role:        common.RoleCommonUser,
+			globalToken: "999999:NOTIFY-BOT",
+			body:        `{"notify_type":"telegram","telegram_chat_id":"123456789"}`,
+			wantSuccess: true,
+			want: kept(dto.UserSetting{
+				NotifyType: dto.NotifyTypeTelegram, TelegramChatId: "123456789",
+				QuotaWarningEnabled: &off, ChannelNotifyEnabled: &on, UpstreamModelUpdateNotifyEnabled: true,
+			}),
+		},
+		{
+			name: "telegram channel without bot token or administrator bot is rejected",
+			role: common.RoleCommonUser,
+			body: `{"notify_type":"telegram","telegram_chat_id":"123456789"}`,
+			want: stored,
+		},
+		{
 			name: "telegram token without bot id is rejected",
 			role: common.RoleCommonUser,
 			body: `{"notify_type":"telegram","telegram_bot_token":"not-a-token","telegram_chat_id":"123456789"}`,
@@ -727,6 +746,9 @@ func TestUpdateUserSettingKeepsWhatTheRequestLeavesOut(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			previousNotifyBotToken := system_setting.TelegramNotifyBotToken
+			system_setting.TelegramNotifyBotToken = tc.globalToken
+			t.Cleanup(func() { system_setting.TelegramNotifyBotToken = previousNotifyBotToken })
 			db := setupManageUserTestDB(t)
 			setting, err := common.Marshal(stored)
 			require.NoError(t, err)
@@ -745,4 +767,47 @@ func TestUpdateUserSettingKeepsWhatTheRequestLeavesOut(t *testing.T) {
 			assert.Equal(t, tc.want, user.GetSetting())
 		})
 	}
+}
+
+func TestUpdateUserSettingKeepsBoundTelegramAccount(t *testing.T) {
+	previousNotifyBotToken := system_setting.TelegramNotifyBotToken
+	system_setting.TelegramNotifyBotToken = "999999:NOTIFY-BOT"
+	t.Cleanup(func() { system_setting.TelegramNotifyBotToken = previousNotifyBotToken })
+
+	db := setupManageUserTestDB(t)
+	stored := dto.UserSetting{
+		NotifyType:       dto.NotifyTypeEmail,
+		TelegramChatId:   "123456789",
+		TelegramUsername: "alice_tg",
+		TelegramBotToken: "123456:OLD-TOKEN",
+	}
+	setting, err := common.Marshal(stored)
+	require.NoError(t, err)
+	user := model.User{Username: "bound-owner", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, AffCode: "bound-owner-aff", Setting: string(setting)}
+	require.NoError(t, db.Create(&user).Error)
+
+	putSetting := func(body string) string {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPut, "/api/user/setting", strings.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("id", user.Id)
+		UpdateUserSetting(c)
+		return recorder.Body.String()
+	}
+
+	assert.Contains(t, putSetting(`{"notify_type":"email","notification_email":"a@b.com"}`), `"success":true`)
+	require.NoError(t, db.First(&user, user.Id).Error)
+	got := user.GetSetting()
+	assert.Equal(t, "123456789", got.TelegramChatId)
+	assert.Equal(t, "alice_tg", got.TelegramUsername)
+	assert.Equal(t, "", got.TelegramBotToken)
+
+	assert.Contains(t, putSetting(`{"notify_type":"telegram"}`), `"success":true`)
+	require.NoError(t, db.First(&user, user.Id).Error)
+	got = user.GetSetting()
+	assert.Equal(t, dto.NotifyTypeTelegram, got.NotifyType)
+	assert.Equal(t, "123456789", got.TelegramChatId)
+	assert.Equal(t, "alice_tg", got.TelegramUsername)
+	assert.Equal(t, "", got.TelegramBotToken)
 }

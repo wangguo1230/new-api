@@ -348,6 +348,8 @@ func migrateDB() error {
 		&ChannelReconcileDaily{},
 		&ChannelReconcileKeyHistory{},
 		&PelicanArtwork{},
+		&PelicanTestLog{},
+		&PelicanPromptConfig{},
 		&PelicanGroupConfig{},
 		&PelicanNotifyConfig{},
 		&Token{},

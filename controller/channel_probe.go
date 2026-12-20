@@ -1,9 +1,11 @@
 package controller
 
 import (
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -14,9 +16,10 @@ import (
 )
 
 type channelStatusConfigPayload struct {
-	Enabled             bool     `json:"enabled"`
-	MonitoredGroups     []string `json:"monitored_groups"`
-	PollIntervalMinutes int      `json:"poll_interval_minutes"`
+	Enabled             bool              `json:"enabled"`
+	MonitoredGroups     []string          `json:"monitored_groups"`
+	MonitoredModels     map[string]string `json:"monitored_models"`
+	PollIntervalMinutes int               `json:"poll_interval_minutes"`
 }
 
 type channelStatusProbePayload struct {
@@ -33,14 +36,24 @@ func GetChannelStatusConfig(c *gin.Context) {
 	if availableGroups == nil {
 		availableGroups = []string{}
 	}
+	availableModels := make(map[string][]string, len(availableGroups))
+	for _, group := range availableGroups {
+		models := model.ChatModelsForGroup(group)
+		if models == nil {
+			models = []string{}
+		}
+		availableModels[group] = models
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
 		"data": gin.H{
 			"enabled":                       setting.Enabled,
 			"monitored_groups":              setting.MonitoredGroups,
+			"monitored_models":              setting.MonitoredModels,
 			"poll_interval_minutes":         setting.PollIntervalMinutes,
 			"available_groups":              availableGroups,
+			"available_models":              availableModels,
 			"default_poll_interval_minutes": operation_setting.DefaultChannelStatusPollIntervalMinutes,
 			"min_poll_interval_minutes":     operation_setting.MinChannelStatusPollIntervalMinutes,
 			"max_poll_interval_minutes":     operation_setting.MaxChannelStatusPollIntervalMinutes,
@@ -68,12 +81,25 @@ func UpdateChannelStatusConfig(c *gin.Context) {
 	if newSetting.MonitoredGroups == nil {
 		newSetting.MonitoredGroups = []string{}
 	}
+	newSetting.MonitoredModels = operation_setting.NormalizeMonitoredModels(req.MonitoredModels, newSetting.MonitoredGroups)
+	for _, group := range newSetting.MonitoredGroups {
+		if strings.TrimSpace(newSetting.MonitoredModels[group]) == "" {
+			common.ApiError(c, common.NewMessage("Each monitored group must have a probe model selected"))
+			return
+		}
+	}
 
 	changed := oldSetting.Enabled != newSetting.Enabled ||
 		oldSetting.PollIntervalMinutes != newSetting.PollIntervalMinutes ||
-		!slices.Equal(oldSetting.MonitoredGroups, newSetting.MonitoredGroups)
+		!slices.Equal(oldSetting.MonitoredGroups, newSetting.MonitoredGroups) ||
+		!maps.Equal(oldSetting.MonitoredModels, newSetting.MonitoredModels)
 	if changed {
 		groupsJSON, err := common.Marshal(newSetting.MonitoredGroups)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		modelsJSON, err := common.Marshal(newSetting.MonitoredModels)
 		if err != nil {
 			common.ApiError(c, err)
 			return
@@ -81,6 +107,7 @@ func UpdateChannelStatusConfig(c *gin.Context) {
 		values := map[string]string{
 			"channel_status_setting.enabled":               strconv.FormatBool(newSetting.Enabled),
 			"channel_status_setting.monitored_groups":      string(groupsJSON),
+			"channel_status_setting.monitored_models":      string(modelsJSON),
 			"channel_status_setting.poll_interval_minutes": strconv.Itoa(newSetting.PollIntervalMinutes),
 		}
 		if err := model.UpdateOptionsBulk(values); err != nil {
@@ -90,6 +117,7 @@ func UpdateChannelStatusConfig(c *gin.Context) {
 		oldJSON, err := common.Marshal(channelStatusConfigPayload{
 			Enabled:             oldSetting.Enabled,
 			MonitoredGroups:     oldSetting.MonitoredGroups,
+			MonitoredModels:     oldSetting.MonitoredModels,
 			PollIntervalMinutes: oldSetting.PollIntervalMinutes,
 		})
 		if err != nil {
@@ -99,6 +127,7 @@ func UpdateChannelStatusConfig(c *gin.Context) {
 		newJSON, err := common.Marshal(channelStatusConfigPayload{
 			Enabled:             newSetting.Enabled,
 			MonitoredGroups:     newSetting.MonitoredGroups,
+			MonitoredModels:     newSetting.MonitoredModels,
 			PollIntervalMinutes: newSetting.PollIntervalMinutes,
 		})
 		if err != nil {

@@ -150,6 +150,16 @@ func TestGetReconcileOverviewNewAPISnapshotDelta(t *testing.T) {
 }
 
 func TestFetchSub2APIUsageRangeUsesDailyTotal(t *testing.T) {
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	require.NoError(t, err)
+	today := time.Now().In(loc).Format(reconcileTimeFormat)
+	todayDate, err := time.Parse(reconcileTimeFormat, today)
+	require.NoError(t, err)
+	startDate := todayDate.AddDate(0, 0, -3).Format(reconcileTimeFormat)
+	endDate := todayDate.AddDate(0, 0, -2).Format(reconcileTimeFormat)
+	beforeStart := todayDate.AddDate(0, 0, -4).Format(reconcileTimeFormat)
+	afterEnd := todayDate.AddDate(0, 0, -1).Format(reconcileTimeFormat)
+
 	var mutex sync.Mutex
 	var authHeader, daysParam string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -158,17 +168,19 @@ func TestFetchSub2APIUsageRangeUsesDailyTotal(t *testing.T) {
 		daysParam = r.URL.Query().Get("days")
 		mutex.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{
+		fmt.Fprintf(w, `{
 			"isValid": true,
 			"remaining": 12.5,
 			"balance": 99,
 			"daily_usage": [
-				{"date": "2026-12-10", "actual_cost": 1.5},
-				{"date": "2026-12-11", "actual_cost": 2}
+				{"date": %q, "actual_cost": 7},
+				{"date": %q, "actual_cost": 1.5},
+				{"date": %q, "actual_cost": 2},
+				{"date": %q, "actual_cost": 99}
 			],
 			"model_stats": [{"actual_cost": 10}],
 			"usage": {"total": {"actual_cost": 42}}
-		}`)
+		}`, beforeStart, startDate, endDate, afterEnd)
 	}))
 	defer server.Close()
 
@@ -182,15 +194,19 @@ func TestFetchSub2APIUsageRangeUsesDailyTotal(t *testing.T) {
 		BaseURL: &baseURL,
 	}
 
-	usage, err := FetchSub2APIUsageRange(channel, "2026-12-10", "2026-12-11", "Asia/Shanghai")
+	usage, err := FetchSub2APIUsageRange(channel, startDate, endDate, "Asia/Shanghai")
 	require.NoError(t, err)
 	require.InDelta(t, 3.5, usage.TotalActualCost, 1e-9)
-	require.Equal(t, map[string]float64{"2026-12-10": 1.5, "2026-12-11": 2}, usage.Daily)
+	require.Equal(t, map[string]float64{startDate: 1.5, endDate: 2}, usage.Daily)
 	require.NotNil(t, usage.BalanceUsd)
 	require.InDelta(t, 12.5, *usage.BalanceUsd, 1e-9)
+	require.Equal(t, todayDate.AddDate(0, 0, -3).Format(reconcileTimeFormat), usage.WindowStart)
+	require.Equal(t, today, usage.WindowEnd)
 	mutex.Lock()
 	require.Equal(t, "Bearer sk-first", authHeader)
-	require.Equal(t, "2", daysParam)
+	// Sub2API's daily_usage only honours days, so it must cover today back to
+	// startDate rather than the queried span (2 days).
+	require.Equal(t, "4", daysParam)
 	mutex.Unlock()
 }
 
@@ -220,28 +236,43 @@ func TestFetchSub2APIUsageRangeFallsBackToTodayCost(t *testing.T) {
 	loc, err := time.LoadLocation("Asia/Shanghai")
 	require.NoError(t, err)
 	today := time.Now().In(loc).Format(reconcileTimeFormat)
+	todayDate, err := time.Parse(reconcileTimeFormat, today)
+	require.NoError(t, err)
 	usage, err := FetchSub2APIUsageRange(channel, today, today, "Asia/Shanghai")
 	require.NoError(t, err)
 	require.InDelta(t, 0.25, usage.TotalActualCost, 1e-9)
+	require.Equal(t, map[string]float64{today: 0.25}, usage.Daily)
+	status, reason := sub2APIUsageStatus(usage, today, today)
+	require.Equal(t, ReconcileStatusExact, status)
+	require.Empty(t, reason)
 
-	// A historical range without per-day buckets must not pick up today's cost
-	// or the key's cumulative usage.
-	historical, err := FetchSub2APIUsageRange(channel, "2026-01-01", "2026-01-02", "Asia/Shanghai")
+	// A historical range without per-day buckets falls back to the range
+	// filtered model_stats total. That value is a whole-range total and must
+	// not be split into daily buckets.
+	historicalStart := todayDate.AddDate(0, 0, -3).Format(reconcileTimeFormat)
+	historicalEnd := todayDate.AddDate(0, 0, -2).Format(reconcileTimeFormat)
+	historical, err := FetchSub2APIUsageRange(channel, historicalStart, historicalEnd, "Asia/Shanghai")
 	require.NoError(t, err)
-	require.Zero(t, historical.TotalActualCost)
+	require.InDelta(t, 9.0, historical.TotalActualCost, 1e-9)
+	require.Empty(t, historical.Daily)
 }
 
-func TestFetchSub2APIDailyChunkedSplitsLongRange(t *testing.T) {
+func TestFetchSub2APIUsageRangeCapsRollingWindowAt90Days(t *testing.T) {
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	require.NoError(t, err)
+	today := time.Now().In(loc).Format(reconcileTimeFormat)
+	todayDate, err := time.Parse(reconcileTimeFormat, today)
+	require.NoError(t, err)
+	startDate := todayDate.AddDate(0, 0, -119).Format(reconcileTimeFormat)
+
 	var mutex sync.Mutex
-	var windows []string
+	var daysParam string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		startDate := r.URL.Query().Get("start_date")
-		endDate := r.URL.Query().Get("end_date")
 		mutex.Lock()
-		windows = append(windows, startDate+".."+endDate)
+		daysParam = r.URL.Query().Get("days")
 		mutex.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"isValid":true,"remaining":7,"model_stats":[{"actual_cost":4}],"daily_usage":[{"date":%q,"actual_cost":2},{"date":%q,"actual_cost":3}]}`, startDate, endDate)
+		fmt.Fprintf(w, `{"isValid":true,"remaining":7,"daily_usage":[{"date":%q,"actual_cost":2}]}`, today)
 	}))
 	defer server.Close()
 
@@ -249,27 +280,95 @@ func TestFetchSub2APIDailyChunkedSplitsLongRange(t *testing.T) {
 	channel := &model.Channel{
 		Id:      99003,
 		Type:    constant.ChannelTypeSub2API,
-		Name:    "reconcile-sub2api-chunked",
+		Name:    "reconcile-sub2api-window",
 		Status:  common.ChannelStatusEnabled,
-		Key:     "sk-chunked",
+		Key:     "sk-window",
 		BaseURL: &baseURL,
 	}
 
-	total, balance, daily, err := FetchSub2APIDailyChunked(channel, "2026-01-01", "2026-04-30", "Asia/Shanghai", 0)
+	usage, err := FetchSub2APIUsageRange(channel, startDate, today, "Asia/Shanghai")
 	require.NoError(t, err)
 	mutex.Lock()
-	require.Equal(t, []string{"2026-01-01..2026-03-31", "2026-04-01..2026-04-30"}, windows)
+	require.Equal(t, "90", daysParam)
 	mutex.Unlock()
+	require.Equal(t, todayDate.AddDate(0, 0, -89).Format(reconcileTimeFormat), usage.WindowStart)
+	require.Equal(t, today, usage.WindowEnd)
+	require.InDelta(t, 2.0, usage.TotalActualCost, 1e-9)
+	require.Equal(t, map[string]float64{today: 2}, usage.Daily)
 
-	require.InDelta(t, 10.0, total, 1e-9)
-	require.NotNil(t, balance)
-	require.InDelta(t, 7, *balance, 1e-9)
-	require.Equal(t, map[string]float64{
-		"2026-01-01": 2,
-		"2026-03-31": 3,
-		"2026-04-01": 2,
-		"2026-04-30": 3,
-	}, daily)
+	status, reason := sub2APIUsageStatus(usage, startDate, today)
+	require.Equal(t, ReconcileStatusUnavailable, status)
+	require.Equal(t, reconcileReasonSub2APIOutOfWindow, reason)
+}
+
+func TestBuildReconcileChannelDailyRowsSub2APIMissingBuckets(t *testing.T) {
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	require.NoError(t, err)
+	now := time.Now().In(loc)
+	today := now.Format(reconcileTimeFormat)
+	todayDate, err := time.Parse(reconcileTimeFormat, today)
+	require.NoError(t, err)
+	yesterday := todayDate.AddDate(0, 0, -1).Format(reconcileTimeFormat)
+	dayBefore := todayDate.AddDate(0, 0, -2).Format(reconcileTimeFormat)
+	oldDate := todayDate.AddDate(0, 0, -100).Format(reconcileTimeFormat)
+
+	var mutex sync.Mutex
+	var daysParam string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mutex.Lock()
+		daysParam = r.URL.Query().Get("days")
+		mutex.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"isValid":true,"remaining":4,"daily_usage":[{"date":%q,"actual_cost":1.5},{"date":%q,"actual_cost":2}]}`, today, yesterday)
+	}))
+	defer server.Close()
+
+	baseURL := server.URL
+	channel := &model.Channel{
+		Id:      99005,
+		Type:    constant.ChannelTypeSub2API,
+		Name:    "reconcile-sub2api-daily",
+		Status:  common.ChannelStatusEnabled,
+		Key:     "sk-daily",
+		BaseURL: &baseURL,
+	}
+	dates := []string{oldDate, dayBefore, yesterday, today}
+	localByDate := map[string]map[int]int64{
+		yesterday: {channel.Id: int64(3 * common.QuotaPerUnit)},
+		today:     {channel.Id: int64(common.QuotaPerUnit)},
+	}
+
+	rows := buildReconcileChannelDailyRows(channel, dates, today, now, loc, localByDate)
+	require.Len(t, rows, 4)
+	byDate := make(map[string]*model.ChannelReconcileDaily, len(rows))
+	for _, row := range rows {
+		byDate[row.Date] = row
+	}
+
+	// A date older than the 90-day window is unavailable, never a fake zero.
+	require.Equal(t, ReconcileStatusUnavailable, byDate[oldDate].Status)
+	require.Nil(t, byDate[oldDate].UpstreamCost)
+	require.Equal(t, reconcileReasonSub2APIOutOfWindow, byDate[oldDate].Reason)
+
+	// A date inside the window without a bucket is unavailable, not exact 0.
+	require.Equal(t, ReconcileStatusUnavailable, byDate[dayBefore].Status)
+	require.Nil(t, byDate[dayBefore].UpstreamCost)
+	require.Equal(t, reconcileReasonSub2APINoDailyData, byDate[dayBefore].Reason)
+
+	require.Equal(t, ReconcileStatusExact, byDate[yesterday].Status)
+	require.NotNil(t, byDate[yesterday].UpstreamCost)
+	require.InDelta(t, 2.0, *byDate[yesterday].UpstreamCost, 1e-9)
+	require.NotNil(t, byDate[yesterday].Profit)
+	require.InDelta(t, 1.0, *byDate[yesterday].Profit, 1e-9)
+	require.Equal(t, ReconcileStatusExact, byDate[today].Status)
+	require.NotNil(t, byDate[today].UpstreamCost)
+	require.InDelta(t, 1.5, *byDate[today].UpstreamCost, 1e-9)
+	require.NotNil(t, byDate[today].Profit)
+	require.InDelta(t, -0.5, *byDate[today].Profit, 1e-9)
+
+	mutex.Lock()
+	require.Equal(t, "90", daysParam)
+	mutex.Unlock()
 }
 
 func TestNewAPIReconcileStatus(t *testing.T) {
@@ -408,7 +507,7 @@ func TestRenderReconcileCSVChineseAndSummary(t *testing.T) {
 	manual := 0.8
 	handled := int64(1765728000)
 	rows := []*model.ChannelReconcileDaily{
-		{Date: "2026-12-14", ChannelId: 1, ChannelName: "渠道甲", UpstreamType: ReconcileUpstreamNewAPI, LocalCost: 3.75, UpstreamCost: &upstreamA, Profit: &profitA, Status: ReconcileStatusExact},
+		{Date: "2026-12-14", ChannelId: 1, ChannelName: "渠道甲", UpstreamType: ReconcileUpstreamNewAPI, LocalCost: 3.75, UpstreamCost: &upstreamA, Profit: &profitA, Status: ReconcileStatusExact, DuplicateKey: true, DuplicateKeyGroup: []int{1, 2}},
 		{Date: "2026-12-14", ChannelId: 2, ChannelName: "渠道乙", UpstreamType: ReconcileUpstreamSub2API, LocalCost: 0.5, UpstreamCost: &upstreamB, Profit: &profitB, Status: ReconcileStatusEstimated, Reason: reconcileReasonEstimated, ReasonCategory: "shared_key", Note: "已核对", ManualUpstreamCost: &manual, HandledAt: &handled},
 		{Date: "2026-12-14", ChannelId: 3, ChannelName: "渠道丙", UpstreamType: ReconcileUpstreamUnknown, LocalCost: 0.4, Status: ReconcileStatusUnavailable, Reason: reconcileReasonNoEndSnapshot},
 	}
@@ -429,6 +528,8 @@ func TestRenderReconcileCSVChineseAndSummary(t *testing.T) {
 	require.Equal(t, "共用 Key", records[2][9])
 	require.Equal(t, "缺少期末快照", records[3][8])
 	require.Equal(t, "未知", records[3][3])
+	require.Equal(t, "是（与 #2 共用）", records[1][13])
+	require.Equal(t, "", records[2][13])
 
 	summary := records[4]
 	require.Equal(t, "合计", summary[0])
@@ -436,6 +537,132 @@ func TestRenderReconcileCSVChineseAndSummary(t *testing.T) {
 	require.Equal(t, "4.6500", summary[4])
 	require.Equal(t, "3.5000", summary[5])
 	require.Equal(t, "0.7500", summary[6])
+	require.Equal(t, "", summary[13])
+}
+
+func TestPreserveReconcileAdjustmentsKeepsFinalizedReading(t *testing.T) {
+	require.NoError(t, model.DB.AutoMigrate(&model.ChannelReconcileDaily{}))
+	require.NoError(t, model.DB.Exec("DELETE FROM channel_reconcile_daily").Error)
+	t.Cleanup(func() {
+		model.DB.Exec("DELETE FROM channel_reconcile_daily")
+	})
+
+	finalizedAt := int64(1766000000)
+	upstream := 5.0
+	profit := 5.0
+	require.NoError(t, model.DB.Create(&model.ChannelReconcileDaily{
+		Date: "2026-12-18", ChannelId: 94001, ChannelName: "sub", UpstreamType: ReconcileUpstreamSub2API,
+		LocalCost: 10, UpstreamCost: &upstream, Profit: &profit, Status: ReconcileStatusExact, FinalizedAt: &finalizedAt,
+	}).Error)
+	todayUpstream := 7.0
+	todayProfit := 3.0
+	require.NoError(t, model.DB.Create(&model.ChannelReconcileDaily{
+		Date: "2026-12-19", ChannelId: 94001, ChannelName: "sub", UpstreamType: ReconcileUpstreamSub2API,
+		LocalCost: 10, UpstreamCost: &todayUpstream, Profit: &todayProfit, Status: ReconcileStatusExact,
+	}).Error)
+
+	computed := []*model.ChannelReconcileDaily{
+		{Date: "2026-12-18", ChannelId: 94001, ChannelName: "sub", LocalCost: 10, Status: ReconcileStatusUnavailable, Reason: reconcileReasonSub2APINoDailyData, FinalizedAt: &finalizedAt},
+		{Date: "2026-12-19", ChannelId: 94001, ChannelName: "sub", LocalCost: 10, Status: ReconcileStatusUnavailable, Reason: reconcileReasonSub2APINoDailyData},
+	}
+	preserveReconcileAdjustments(computed, []string{"2026-12-18", "2026-12-19"})
+
+	// A finalized day must not be blanked when the recompute lacks a reading.
+	require.NotNil(t, computed[0].UpstreamCost)
+	require.InDelta(t, 5.0, *computed[0].UpstreamCost, 1e-9)
+	require.NotNil(t, computed[0].Profit)
+	require.InDelta(t, 5.0, *computed[0].Profit, 1e-9)
+	require.Equal(t, ReconcileStatusExact, computed[0].Status)
+	require.Equal(t, ReconcileUpstreamSub2API, computed[0].UpstreamType)
+	// Today is still open, so its unavailable recompute is kept as-is.
+	require.Nil(t, computed[1].UpstreamCost)
+	require.Equal(t, ReconcileStatusUnavailable, computed[1].Status)
+}
+
+func TestApplyReconcileSharedKeyDedup(t *testing.T) {
+	resetReconcileTestTables(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.ChannelReconcileDaily{}))
+	require.NoError(t, model.DB.Exec("DELETE FROM channel_reconcile_daily").Error)
+	t.Cleanup(func() {
+		model.DB.Exec("DELETE FROM channels")
+		model.DB.Exec("DELETE FROM channel_reconcile_daily")
+	})
+
+	require.NoError(t, model.DB.Create(&model.Channel{
+		Id: 92001, Type: constant.ChannelTypeSub2API, Name: "shared-a",
+		Status: common.ChannelStatusEnabled, Key: "sk-shared-dedup", Group: "default",
+	}).Error)
+	require.NoError(t, model.DB.Create(&model.Channel{
+		Id: 92002, Type: constant.ChannelTypeSub2API, Name: "shared-b",
+		Status: common.ChannelStatusEnabled, Key: "sk-shared-dedup", Group: "default",
+	}).Error)
+
+	readingA := 100.0
+	readingB := 60.0 // stale reading from the sibling sharing the same key
+	profitA := -100.0
+	profitB := 30.0
+	rows := []*model.ChannelReconcileDaily{
+		{Date: "2026-12-18", ChannelId: 92001, ChannelName: "shared-a", LocalCost: 10, UpstreamCost: &readingA, Profit: &profitA},
+		{Date: "2026-12-18", ChannelId: 92002, ChannelName: "shared-b", LocalCost: 30, UpstreamCost: &readingB, Profit: &profitB},
+	}
+
+	applyReconcileSharedKeyDedup(rows)
+
+	require.True(t, rows[0].DuplicateKey)
+	require.True(t, rows[1].DuplicateKey)
+	require.Equal(t, []int{92001, 92002}, rows[0].DuplicateKeyGroup)
+	require.Equal(t, []int{92001, 92002}, rows[1].DuplicateKeyGroup)
+	// The shared cost is billed once (largest reading) and split 10:30.
+	require.InDelta(t, 25.0, *rows[0].UpstreamCost, 1e-9)
+	require.InDelta(t, 75.0, *rows[1].UpstreamCost, 1e-9)
+	require.InDelta(t, -15.0, *rows[0].Profit, 1e-9)
+	require.InDelta(t, -45.0, *rows[1].Profit, 1e-9)
+}
+
+func TestApplyReconcileSharedKeyDedupCoversDisabledAndDeletedTwins(t *testing.T) {
+	resetReconcileTestTables(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.ChannelReconcileDaily{}, &model.ChannelReconcileKeyHistory{}))
+	require.NoError(t, model.DB.Exec("DELETE FROM channel_reconcile_daily").Error)
+	require.NoError(t, model.DB.Exec("DELETE FROM channel_reconcile_key_history").Error)
+	t.Cleanup(func() {
+		model.DB.Exec("DELETE FROM channels")
+		model.DB.Exec("DELETE FROM channel_reconcile_daily")
+		model.DB.Exec("DELETE FROM channel_reconcile_key_history")
+	})
+
+	require.NoError(t, model.DB.Create(&model.Channel{
+		Id: 92011, Type: constant.ChannelTypeSub2API, Name: "live",
+		Status: common.ChannelStatusEnabled, Key: "sk-shared-twin", Group: "default",
+	}).Error)
+	require.NoError(t, model.DB.Create(&model.Channel{
+		Id: 92012, Type: constant.ChannelTypeSub2API, Name: "disabled",
+		Status: common.ChannelStatusManuallyDisabled, Key: "sk-shared-twin", Group: "default",
+	}).Error)
+	// 92013 was deleted from the console, so only its key fingerprint is left.
+	fingerprint, masked := reconcileKeyFingerprint("sk-shared-twin")
+	require.NoError(t, model.RecordChannelReconcileKey(92013, fingerprint, masked, time.Now().Unix()))
+
+	reading := 300.0
+	rows := []*model.ChannelReconcileDaily{
+		{Date: "2026-12-18", ChannelId: 92011, ChannelName: "live", LocalCost: 10, UpstreamCost: &reading},
+		{Date: "2026-12-18", ChannelId: 92012, ChannelName: "disabled", LocalCost: 0, UpstreamCost: &reading},
+		{Date: "2026-12-18", ChannelId: 92013, ChannelName: "deleted", LocalCost: 0, UpstreamCost: &reading},
+	}
+
+	applyReconcileSharedKeyDedup(rows)
+
+	for _, row := range rows {
+		require.True(t, row.DuplicateKey)
+		require.Equal(t, []int{92011, 92012, 92013}, row.DuplicateKeyGroup)
+	}
+	// The shared 300 is billed once and split by local usage, so the twins
+	// without local consumption stop carrying a fake loss.
+	require.InDelta(t, 300.0, *rows[0].UpstreamCost, 1e-9)
+	require.InDelta(t, 0.0, *rows[1].UpstreamCost, 1e-9)
+	require.InDelta(t, 0.0, *rows[2].UpstreamCost, 1e-9)
+	require.InDelta(t, -290.0, *rows[0].Profit, 1e-9)
+	require.InDelta(t, 0.0, *rows[1].Profit, 1e-9)
+	require.InDelta(t, 0.0, *rows[2].Profit, 1e-9)
 }
 
 func TestChannelReconcileSnapshotIntervalDefault(t *testing.T) {

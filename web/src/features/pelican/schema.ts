@@ -3,6 +3,7 @@ import { z } from 'zod'
 export const PELICAN_MIN_INTERVAL = 1
 export const PELICAN_MAX_INTERVAL = 10080
 export const PELICAN_DEFAULT_INTERVAL = 1440
+export const PELICAN_PROMPT_MAX_LENGTH = 4000
 
 export const PELICAN_INTERVAL_PRESETS = [10, 30, 60, 120] as const
 
@@ -83,6 +84,7 @@ export const pelicanConfigResponseSchema = z.object({
     groups: z.array(pelicanConfigGroupSchema).catch([]),
     admins: z.array(pelicanAdminSchema).catch([]),
     notify: pelicanNotifySchema.catch({ admin_ids: [], notify_types: [] }),
+    prompt: z.string().catch(''),
   }),
 })
 
@@ -152,6 +154,23 @@ export const pelicanOverviewResponseSchema = z.object({
   }),
 })
 
+export const pelicanTestLogSchema = z.object({
+  id: z.number(),
+  group: z.string().catch(''),
+  channel_id: z.number().catch(0),
+  channel_name: z.string().catch(''),
+  model: z.string().catch(''),
+  status: z.enum(['success', 'failed', 'unsupported']).catch('failed'),
+  duration_ms: z.number().catch(0),
+  detail: z.string().catch(''),
+  created_at: z.number().catch(0),
+})
+
+export const pelicanTestLogsResponseSchema = z.object({
+  success: z.literal(true),
+  data: z.array(pelicanTestLogSchema).catch([]),
+})
+
 export const pelicanHistoryClearResponseSchema = z.object({
   success: z.literal(true),
   data: z.object({
@@ -177,6 +196,7 @@ export type PelicanOverviewChannel = z.infer<
 export type PelicanOverviewGroup = z.infer<typeof pelicanOverviewGroupSchema>
 export type PelicanOverviewSummary = z.infer<typeof pelicanOverviewSummarySchema>
 export type PelicanOverview = z.infer<typeof pelicanOverviewResponseSchema>['data']
+export type PelicanTestLog = z.infer<typeof pelicanTestLogSchema>
 
 export function latestResult(model: PelicanModel): PelicanResult | null {
   return model.results[0] ?? null

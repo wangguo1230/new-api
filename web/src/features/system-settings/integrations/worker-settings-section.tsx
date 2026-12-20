@@ -188,6 +188,7 @@ export function WorkerSettingsSection({
               </SettingsSwitchItem>
             )}
           />
+
         </SettingsForm>
       </Form>
     </SettingsSection>

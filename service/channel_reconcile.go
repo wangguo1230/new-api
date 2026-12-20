@@ -56,8 +56,11 @@ const (
 	reconcileReasonUnknownUpstream = "Upstream type could not be detected"
 	reconcileReasonMissingKey      = "Missing API key"
 
+	reconcileReasonSub2APINoDailyData = "Sub2API returned no daily usage data for this date"
+	reconcileReasonSub2APIOutOfWindow = "Sub2API daily usage is unavailable outside the last 90 days"
+
 	reconcileNoteNewAPI  = "Upstream cost for New API is the cumulative usage counter delta between snapshots. A day whose boundary snapshot is within 10 minutes of midnight is exact; otherwise it is estimated"
-	reconcileNoteSub2API = "Upstream cost for Sub2API is exact, based on actual_cost from the upstream usage API"
+	reconcileNoteSub2API = "Upstream cost for Sub2API comes from actual_cost in the daily usage API; dates without a daily bucket or outside the last 90 days are unavailable"
 )
 
 // ErrReconcileParameter marks request parameter problems so that the controller
@@ -268,15 +271,22 @@ func GetReconcileDetail(channelId int, periodType string, startTs, endTs int64) 
 			row.Reason = reason
 			upstreamDaily = buildNewAPIReconcileDaily(channel, dates, now, loc)
 		case ReconcileUpstreamSub2API:
-			total, balance, daily, sub2apiErr := fetchSub2APIUpstreamUsage(channel, period, loc)
+			startDate, endDate := reconcileDateRange(period, loc)
+			sub2apiUsage, sub2apiErr := fetchSub2APIUpstreamUsage(channel, period, loc)
 			if sub2apiErr != nil {
 				row.Reason = reconcileReasonRequestFailed
 				break
 			}
+			row.UpstreamBalance = sub2apiUsage.BalanceUsd
+			status, reason := sub2APIUsageStatus(sub2apiUsage, startDate, endDate)
+			row.Status = status
+			row.Reason = reason
+			if status == ReconcileStatusUnavailable {
+				break
+			}
+			total := sub2apiUsage.TotalActualCost
 			row.UpstreamCost = &total
-			row.UpstreamBalance = balance
-			row.Status = ReconcileStatusExact
-			upstreamDaily = daily
+			upstreamDaily = sub2apiUsage.Daily
 		default:
 			row.Reason = reconcileReasonUnknownUpstream
 		}
@@ -346,47 +356,6 @@ func CleanupChannelReconcileSnapshots(retentionDays int) (int64, error) {
 	return model.DeleteChannelReconcileSnapshotsBefore(cutoff)
 }
 
-// FetchSub2APIDailyChunked fetches upstream cost in windows of at most maxDays
-// (default 90) and merges the daily usage by date. Both window ends are
-// inclusive. The total is the sum of each window's in-range daily cost, so
-// long ranges never re-add the key's cumulative usage.
-func FetchSub2APIDailyChunked(channel *model.Channel, startDate, endDate, timezone string, maxDays int) (float64, *float64, map[string]float64, error) {
-	start, err := time.Parse(reconcileTimeFormat, startDate)
-	if err != nil {
-		return 0, nil, nil, fmt.Errorf("invalid start_date %q: %v", startDate, err)
-	}
-	end, err := time.Parse(reconcileTimeFormat, endDate)
-	if err != nil {
-		return 0, nil, nil, fmt.Errorf("invalid end_date %q: %v", endDate, err)
-	}
-	if start.After(end) {
-		return 0, nil, nil, errors.New("start_date must not be after end_date")
-	}
-	if maxDays <= 0 {
-		maxDays = sub2APIMaxDailyWindow
-	}
-	var total float64
-	var balance *float64
-	merged := make(map[string]float64)
-	for windowStart := start; !windowStart.After(end); {
-		windowEnd := windowStart.AddDate(0, 0, maxDays-1)
-		if windowEnd.After(end) {
-			windowEnd = end
-		}
-		usage, err := FetchSub2APIUsageRange(channel, windowStart.Format(reconcileTimeFormat), windowEnd.Format(reconcileTimeFormat), timezone)
-		if err != nil {
-			return 0, nil, nil, err
-		}
-		total += usage.TotalActualCost
-		balance = usage.BalanceUsd
-		for date, cost := range usage.Daily {
-			merged[date] = cost
-		}
-		windowStart = windowEnd.AddDate(0, 0, 1)
-	}
-	return total, balance, merged, nil
-}
-
 func reconcileEnabledChannels() ([]*model.Channel, error) {
 	channels, err := model.GetAllChannels(0, 0, true, false)
 	if err != nil {
@@ -444,14 +413,11 @@ func buildReconcileChannelRow(channel *model.Channel, period ReconcilePeriod, no
 		row.Status = status
 		row.Reason = reason
 	case ReconcileUpstreamSub2API:
-		cost, balance, err := resolveSub2APIUpstreamCost(channel, period, loc)
-		if err != nil {
-			row.Reason = reconcileReasonRequestFailed
-			break
-		}
+		cost, balance, status, reason := resolveSub2APIUpstreamCost(channel, period, loc)
 		row.UpstreamCost = cost
 		row.UpstreamBalance = balance
-		row.Status = ReconcileStatusExact
+		row.Status = status
+		row.Reason = reason
 	default:
 		row.Reason = reconcileReasonUnknownUpstream
 	}
@@ -550,28 +516,33 @@ func newAPIReconcileStatus(period ReconcilePeriod, startCapturedAt, endCapturedA
 	return ReconcileStatusEstimated, reconcileReasonEstimated
 }
 
-func resolveSub2APIUpstreamCost(channel *model.Channel, period ReconcilePeriod, loc *time.Location) (*float64, *float64, error) {
-	total, balance, _, err := fetchSub2APIUpstreamUsage(channel, period, loc)
-	if err != nil {
-		return nil, nil, err
+// sub2APIUsageStatus reports whether the requested dates fall inside the
+// rolling daily_usage window the upstream response covers.
+func sub2APIUsageStatus(usage *Sub2APIUsageRange, startDate, endDate string) (string, string) {
+	if usage.WindowStart == "" || usage.WindowEnd == "" ||
+		startDate < usage.WindowStart || endDate > usage.WindowEnd {
+		return ReconcileStatusUnavailable, reconcileReasonSub2APIOutOfWindow
 	}
-	return &total, balance, nil
+	return ReconcileStatusExact, ""
 }
 
-func fetchSub2APIUpstreamUsage(channel *model.Channel, period ReconcilePeriod, loc *time.Location) (float64, *float64, map[string]float64, error) {
+func resolveSub2APIUpstreamCost(channel *model.Channel, period ReconcilePeriod, loc *time.Location) (*float64, *float64, string, string) {
 	startDate, endDate := reconcileDateRange(period, loc)
-	if inclusiveDateSpan(startDate, endDate) > sub2APIMaxDailyWindow {
-		total, balance, daily, err := FetchSub2APIDailyChunked(channel, startDate, endDate, loc.String(), sub2APIMaxDailyWindow)
-		if err != nil {
-			return 0, nil, nil, err
-		}
-		return total, balance, daily, nil
-	}
-	result, err := FetchSub2APIUsageRange(channel, startDate, endDate, loc.String())
+	usage, err := fetchSub2APIUpstreamUsage(channel, period, loc)
 	if err != nil {
-		return 0, nil, nil, err
+		return nil, nil, ReconcileStatusUnavailable, reconcileReasonRequestFailed
 	}
-	return result.TotalActualCost, result.BalanceUsd, result.Daily, nil
+	status, reason := sub2APIUsageStatus(usage, startDate, endDate)
+	if status == ReconcileStatusUnavailable {
+		return nil, usage.BalanceUsd, status, reason
+	}
+	total := usage.TotalActualCost
+	return &total, usage.BalanceUsd, status, reason
+}
+
+func fetchSub2APIUpstreamUsage(channel *model.Channel, period ReconcilePeriod, loc *time.Location) (*Sub2APIUsageRange, error) {
+	startDate, endDate := reconcileDateRange(period, loc)
+	return FetchSub2APIUsageRange(channel, startDate, endDate, loc.String())
 }
 
 func captureChannelReconcileSnapshot(channel *model.Channel, today string, loc *time.Location) error {

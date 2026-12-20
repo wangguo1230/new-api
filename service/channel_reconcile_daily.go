@@ -40,6 +40,8 @@ type ReconcileDailyChannel struct {
 	ManualUpstreamCost *float64 `json:"manual_upstream_cost"`
 	HandledAt          *int64   `json:"handled_at"`
 	BalanceLow         bool     `json:"balance_low"`
+	DuplicateKey       bool     `json:"duplicate_key"`
+	DuplicateKeyGroup  []int    `json:"duplicate_key_group,omitempty"`
 }
 
 type ReconcileDailySummary struct {
@@ -102,9 +104,10 @@ type ReconcileRangeChannel struct {
 	Adjusted         bool `json:"adjusted"`
 }
 
-// ReconcileDuplicateKeyGroup lists enabled channels that share one upstream
-// key. Attribution is impossible for such channels because every one of them
-// sees the whole upstream account's usage, so the loss is counted repeatedly.
+// ReconcileDuplicateKeyGroup lists the channels that share one upstream key,
+// whatever their status. Every member sees the whole upstream account's usage,
+// so the shared cost is billed once and split by local usage share instead of
+// being counted once per channel.
 type ReconcileDuplicateKeyGroup struct {
 	ChannelIds   []int    `json:"channel_ids"`
 	ChannelNames []string `json:"channel_names"`
@@ -217,6 +220,7 @@ func buildReconcileDailyView(date string, force bool) (*ReconcileDailyView, erro
 }
 
 func buildReconcileDailyResponse(date string, isToday bool, loc *time.Location, rows []*model.ChannelReconcileDaily, generatedAt int64) *ReconcileDailyView {
+	applyReconcileSharedKeyDedup(rows)
 	channels := make([]ReconcileDailyChannel, 0, len(rows))
 	var summary ReconcileDailySummary
 	var finalizedAt *int64
@@ -238,6 +242,8 @@ func buildReconcileDailyResponse(date string, isToday bool, loc *time.Location, 
 			ManualUpstreamCost: row.ManualUpstreamCost,
 			HandledAt:          row.HandledAt,
 			BalanceLow:         row.UpstreamBalance != nil && *row.UpstreamBalance < lowBalanceThreshold,
+			DuplicateKey:       row.DuplicateKey,
+			DuplicateKeyGroup:  row.DuplicateKeyGroup,
 		}
 		channels = append(channels, channel)
 
@@ -406,6 +412,8 @@ func GetChannelReconcileRange(startDate, endDate string) (*ReconcileRangeView, e
 			aggregate.channel.Note = row.Note
 			aggregate.channel.ManualUpstreamCost = row.ManualUpstreamCost
 			aggregate.channel.HandledAt = row.HandledAt
+			aggregate.channel.DuplicateKey = row.DuplicateKey
+			aggregate.channel.DuplicateKeyGroup = row.DuplicateKeyGroup
 			if row.UpstreamBalance != nil {
 				aggregate.channel.UpstreamBalance = row.UpstreamBalance
 			}
@@ -491,28 +499,63 @@ func GetChannelReconcileRange(startDate, endDate string) (*ReconcileRangeView, e
 		Days:               days,
 		Summary:            summary,
 		Channels:           channels,
-		DuplicateKeyGroups: detectDuplicateReconcileKeys(),
+		DuplicateKeyGroups: detectDuplicateReconcileKeys(rows),
 		Note:               reconcileDailyNote,
 		GeneratedAt:        now.Unix(),
 	}, nil
 }
 
-// detectDuplicateReconcileKeys groups enabled channels by upstream key. Keys
-// are never returned; only the channels sharing one key are reported.
-func detectDuplicateReconcileKeys() []ReconcileDuplicateKeyGroup {
-	channels, err := reconcileEnabledChannels()
+// detectDuplicateReconcileKeys groups every channel that bills the same
+// upstream key, whatever its status. A disabled channel still reports the whole
+// shared account, so leaving it out would double-book the cost. A channel
+// already deleted from the console has no key left to compare, so its recorded
+// fingerprints are matched instead: its stored rows still carry the whole
+// shared account cost and must be split with the twin that still exists.
+func detectDuplicateReconcileKeys(rows []*model.ChannelReconcileDaily) []ReconcileDuplicateKeyGroup {
+	channels, err := model.GetAllChannels(0, 0, true, false)
 	if err != nil {
 		return []ReconcileDuplicateKeyGroup{}
 	}
 
-	byKey := make(map[string][]*model.Channel)
+	byKey := make(map[string]map[int]string)
+	existing := make(map[int]bool, len(channels))
 	for _, channel := range channels {
+		if channel == nil {
+			continue
+		}
+		existing[channel.Id] = true
 		for _, key := range channel.GetKeys() {
-			key = strings.TrimSpace(key)
-			if key == "" {
+			fingerprint, _ := reconcileKeyFingerprint(key)
+			if fingerprint == "" {
 				continue
 			}
-			byKey[key] = append(byKey[key], channel)
+			if byKey[fingerprint] == nil {
+				byKey[fingerprint] = make(map[int]string)
+			}
+			byKey[fingerprint][channel.Id] = channel.Name
+		}
+	}
+
+	removedNames := make(map[int]string)
+	for _, row := range rows {
+		if row == nil || existing[row.ChannelId] {
+			continue
+		}
+		removedNames[row.ChannelId] = row.ChannelName
+	}
+	if len(removedNames) > 0 {
+		removedIds := make([]int, 0, len(removedNames))
+		for channelId := range removedNames {
+			removedIds = append(removedIds, channelId)
+		}
+		history, historyErr := model.GetChannelReconcileKeyHistory(removedIds)
+		if historyErr == nil {
+			for _, entry := range history {
+				if byKey[entry.Fingerprint] == nil {
+					byKey[entry.Fingerprint] = make(map[int]string)
+				}
+				byKey[entry.Fingerprint][entry.ChannelId] = removedNames[entry.ChannelId]
+			}
 		}
 	}
 
@@ -522,26 +565,18 @@ func detectDuplicateReconcileKeys() []ReconcileDuplicateKeyGroup {
 		if len(sharing) < 2 {
 			continue
 		}
-		unique := make(map[int]*model.Channel, len(sharing))
-		for _, channel := range sharing {
-			unique[channel.Id] = channel
+		ordered := make([]int, 0, len(sharing))
+		for channelId := range sharing {
+			ordered = append(ordered, channelId)
 		}
-		if len(unique) < 2 {
-			continue
-		}
-		ordered := make([]*model.Channel, 0, len(unique))
-		for _, channel := range unique {
-			ordered = append(ordered, channel)
-		}
-		sort.Slice(ordered, func(i, j int) bool { return ordered[i].Id < ordered[j].Id })
+		sort.Ints(ordered)
 
 		group := ReconcileDuplicateKeyGroup{
-			ChannelIds:   make([]int, 0, len(ordered)),
+			ChannelIds:   ordered,
 			ChannelNames: make([]string, 0, len(ordered)),
 		}
-		for _, channel := range ordered {
-			group.ChannelIds = append(group.ChannelIds, channel.Id)
-			group.ChannelNames = append(group.ChannelNames, channel.Name)
+		for _, channelId := range ordered {
+			group.ChannelNames = append(group.ChannelNames, sharing[channelId])
 		}
 		signature := fmt.Sprint(group.ChannelIds)
 		if seen[signature] {
@@ -555,6 +590,97 @@ func detectDuplicateReconcileKeys() []ReconcileDuplicateKeyGroup {
 		return groups[i].ChannelIds[0] < groups[j].ChannelIds[0]
 	})
 	return groups
+}
+
+// applyReconcileSharedKeyDedup marks rows whose channel shares an upstream key
+// with other channels and bills that shared key's cost only once per day. Each
+// member sees the whole account's usage, so the group cost is taken from the
+// largest reading and split across members by local usage share. The transform
+// only touches in-memory rows; stored readings stay raw.
+func applyReconcileSharedKeyDedup(rows []*model.ChannelReconcileDaily) {
+	if len(rows) == 0 {
+		return
+	}
+	groups := detectDuplicateReconcileKeys(rows)
+	if len(groups) == 0 {
+		return
+	}
+	byDate := make(map[string]map[int]*model.ChannelReconcileDaily)
+	for _, row := range rows {
+		if byDate[row.Date] == nil {
+			byDate[row.Date] = make(map[int]*model.ChannelReconcileDaily)
+		}
+		byDate[row.Date][row.ChannelId] = row
+	}
+	for _, group := range groups {
+		ids := group.ChannelIds
+		for _, byChannel := range byDate {
+			members := make([]*model.ChannelReconcileDaily, 0, len(ids))
+			sharedCost := 0.0
+			hasReading := false
+			for _, id := range ids {
+				row, ok := byChannel[id]
+				if !ok {
+					continue
+				}
+				row.DuplicateKey = true
+				row.DuplicateKeyGroup = append([]int(nil), ids...)
+				if row.UpstreamCost == nil {
+					continue
+				}
+				members = append(members, row)
+				if !hasReading || *row.UpstreamCost > sharedCost {
+					sharedCost = *row.UpstreamCost
+					hasReading = true
+				}
+			}
+			if !hasReading {
+				continue
+			}
+			totalLocal := 0.0
+			for _, row := range members {
+				if row.LocalCost > 0 {
+					totalLocal += row.LocalCost
+				}
+			}
+			allocated := 0.0
+			for i, row := range members {
+				var share float64
+				switch {
+				case totalLocal > 0:
+					if i == len(members)-1 {
+						share = sharedCost - allocated
+					} else {
+						share = sharedCost * row.LocalCost / totalLocal
+					}
+				case i == 0:
+					share = sharedCost
+				}
+				allocated += share
+				value := share
+				row.UpstreamCost = &value
+				if row.ManualUpstreamCost == nil {
+					row.Profit = reconcileDailyProfit(row.LocalCost, share)
+				}
+			}
+		}
+	}
+}
+
+// reconcileSharedKeyAdjustedRow loads the day's rows and returns the row with
+// shared-key cost dedupe applied.
+func reconcileSharedKeyAdjustedRow(row *model.ChannelReconcileDaily) *model.ChannelReconcileDaily {
+	dateRows, err := model.GetChannelReconcileDailyRowsByDate(row.Date)
+	if err != nil || len(dateRows) == 0 {
+		return row
+	}
+	applyReconcileSharedKeyDedup(dateRows)
+	for _, item := range dateRows {
+		if item.ChannelId == row.ChannelId {
+			return item
+		}
+	}
+	return row
 }
 
 // GetChannelReconcileCoverage reports which days of the range already have a
@@ -679,6 +805,7 @@ func loadReconcileDailyRange(startDate, endDate string, loc *time.Location, now 
 		}
 		existing = append(kept, computed...)
 	}
+	applyReconcileSharedKeyDedup(existing)
 	return dates, existing, nil
 }
 
@@ -804,6 +931,21 @@ func preserveReconcileAdjustments(computed []*model.ChannelReconcileDaily, dates
 		if !ok {
 			continue
 		}
+		// A finalized day keeps its stored upstream reading when a recompute
+		// cannot obtain one (for example the date fell out of the upstream
+		// window). Otherwise a transient gap would blank a known cost. A stored
+		// zero is never kept: an older build could not read historical buckets
+		// and wrote 0 as exact, so preserving it would freeze a fake profit.
+		if row.FinalizedAt != nil && previous.UpstreamCost != nil && *previous.UpstreamCost > 0 && previous.Profit != nil && row.UpstreamCost == nil {
+			row.UpstreamCost = previous.UpstreamCost
+			row.Profit = previous.Profit
+			row.UpstreamBalance = previous.UpstreamBalance
+			row.Status = previous.Status
+			row.Reason = previous.Reason
+			if previous.UpstreamType != "" {
+				row.UpstreamType = previous.UpstreamType
+			}
+		}
 		row.ReasonCategory = previous.ReasonCategory
 		row.Note = previous.Note
 		row.ManualUpstreamCost = previous.ManualUpstreamCost
@@ -862,10 +1004,12 @@ func buildReconcileChannelDailyRows(channel *model.Channel, dates []string, toda
 
 	switch upstreamType {
 	case ReconcileUpstreamSub2API:
-		// One upstream read covers every date in the range; actual_cost is
-		// already daily and exact.
+		// One upstream read covers every date in the range. Sub2API returns a
+		// rolling window ending today, so the fetch asks for enough days to
+		// reach the earliest date; a date without a bucket is reported as
+		// unavailable instead of a fake zero cost.
 		startDate, endDate := dates[0], dates[len(dates)-1]
-		_, balance, daily, fetchErr := FetchSub2APIDailyChunked(channel, startDate, endDate, loc.String(), 0)
+		usage, fetchErr := FetchSub2APIUsageRange(channel, startDate, endDate, loc.String())
 		if fetchErr != nil {
 			common.SysError(common.LogText("channel reconcile daily upstream request failed: channel_id=%d error=%s", channel.Id, fetchErr.Error()))
 			return marksUnavailable(reconcileReasonRequestFailed)
@@ -873,10 +1017,19 @@ func buildReconcileChannelDailyRows(channel *model.Channel, dates []string, toda
 		for _, date := range dates {
 			row := baseRow(date)
 			row.UpstreamType = upstreamType
-			cost := daily[date]
+			row.UpstreamBalance = usage.BalanceUsd
+			cost, ok := usage.Daily[date]
+			if !ok {
+				if date < usage.WindowStart || date > usage.WindowEnd {
+					row.Reason = reconcileReasonSub2APIOutOfWindow
+				} else {
+					row.Reason = reconcileReasonSub2APINoDailyData
+				}
+				rows = append(rows, row)
+				continue
+			}
 			row.UpstreamCost = &cost
 			row.Profit = reconcileDailyProfit(row.LocalCost, cost)
-			row.UpstreamBalance = balance
 			row.Status = ReconcileStatusExact
 			rows = append(rows, row)
 		}
@@ -1088,6 +1241,8 @@ type ReconcileDifferenceRow struct {
 	Note               string   `json:"note"`
 	ManualUpstreamCost *float64 `json:"manual_upstream_cost"`
 	HandledAt          *int64   `json:"handled_at"`
+	DuplicateKey       bool     `json:"duplicate_key"`
+	DuplicateKeyGroup  []int    `json:"duplicate_key_group,omitempty"`
 }
 
 type ReconcileDifferenceView struct {
@@ -1124,6 +1279,8 @@ func reconcileDifferenceRow(row *model.ChannelReconcileDaily) ReconcileDifferenc
 		Note:               row.Note,
 		ManualUpstreamCost: row.ManualUpstreamCost,
 		HandledAt:          row.HandledAt,
+		DuplicateKey:       row.DuplicateKey,
+		DuplicateKeyGroup:  row.DuplicateKeyGroup,
 	}
 }
 
@@ -1151,6 +1308,7 @@ func GetReconcileDifferences(startDate, endDate string, threshold float64) (*Rec
 	if err != nil {
 		return nil, err
 	}
+	applyReconcileSharedKeyDedup(rows)
 	items := make([]ReconcileDifferenceRow, 0, len(rows))
 	pending := 0
 	for _, row := range rows {
@@ -1221,14 +1379,15 @@ func UpdateReconcileDifference(req ReconcileDifferenceUpdate) (*ReconcileDiffere
 		manual = &value
 	}
 	fields["manual_upstream_cost"] = manual
-	profit := row.Profit
+	measured := reconcileSharedKeyAdjustedRow(row)
+	profit := measured.Profit
 	if manual != nil {
 		value := row.LocalCost - *manual
 		profit = &value
-	} else if row.UpstreamCost != nil {
+	} else if measured.UpstreamCost != nil {
 		// Clearing a manual override must restore the measured profit instead of
 		// keeping the previously adjusted value.
-		value := row.LocalCost - *row.UpstreamCost
+		value := row.LocalCost - *measured.UpstreamCost
 		profit = &value
 	} else {
 		profit = nil
@@ -1250,6 +1409,9 @@ func UpdateReconcileDifference(req ReconcileDifferenceUpdate) (*ReconcileDiffere
 	row.Note = note
 	row.ManualUpstreamCost = manual
 	row.Profit = profit
+	row.UpstreamCost = measured.UpstreamCost
+	row.DuplicateKey = measured.DuplicateKey
+	row.DuplicateKeyGroup = measured.DuplicateKeyGroup
 	if req.Handled != nil {
 		row.HandledAt = handledAt
 	}
@@ -1270,12 +1432,13 @@ func ExportReconcileCSV(startDate, endDate string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	applyReconcileSharedKeyDedup(rows)
 	return renderReconcileCSV(rows)
 }
 
 var reconcileCSVHeaders = []string{
 	"日期", "渠道ID", "渠道名称", "上游类型", "本地消费", "上游消费", "利润",
-	"状态", "原因", "原因分类", "备注", "手工上游成本", "处理时间",
+	"状态", "原因", "原因分类", "备注", "手工上游成本", "处理时间", "重复Key",
 }
 
 var reconcileCSVStatusLabels = map[string]string{
@@ -1291,14 +1454,16 @@ var reconcileCSVUpstreamLabels = map[string]string{
 }
 
 var reconcileCSVReasonLabels = map[string]string{
-	reconcileReasonNoStartSnapshot: "缺少期初快照",
-	reconcileReasonNoEndSnapshot:   "缺少期末快照",
-	reconcileReasonUsageDecreased:  "上游累计用量下降，可能更换了 Key",
-	reconcileReasonEstimated:       "根据累计用量快照估算，精度取决于快照间隔",
-	reconcileReasonPartialDay:      "从当天首个快照开始估算，之前的用量缺失",
-	reconcileReasonRequestFailed:   "上游请求失败",
-	reconcileReasonUnknownUpstream: "无法识别上游类型",
-	reconcileReasonMissingKey:      "缺少 API Key",
+	reconcileReasonNoStartSnapshot:    "缺少期初快照",
+	reconcileReasonNoEndSnapshot:      "缺少期末快照",
+	reconcileReasonUsageDecreased:     "上游累计用量下降，可能更换了 Key",
+	reconcileReasonEstimated:          "根据累计用量快照估算，精度取决于快照间隔",
+	reconcileReasonPartialDay:         "从当天首个快照开始估算，之前的用量缺失",
+	reconcileReasonRequestFailed:      "上游请求失败",
+	reconcileReasonUnknownUpstream:    "无法识别上游类型",
+	reconcileReasonMissingKey:         "缺少 API Key",
+	reconcileReasonSub2APINoDailyData: "Sub2API 未返回该日期的每日用量",
+	reconcileReasonSub2APIOutOfWindow: "超出 Sub2API 每日用量可查询的 90 天范围",
 }
 
 var reconcileCSVCategoryLabels = map[string]string{
@@ -1331,6 +1496,7 @@ func renderReconcileCSV(rows []*model.ChannelReconcileDaily) (string, error) {
 			row.Note,
 			formatReconcileCSVNumber(row.ManualUpstreamCost),
 			formatReconcileCSVTime(row.HandledAt),
+			reconcileCSVDuplicateKeyLabel(row),
 		}
 		if err := writer.Write(record); err != nil {
 			return "", err
@@ -1382,8 +1548,26 @@ func reconcileCSVSummary(rows []*model.ChannelReconcileDaily) []string {
 		formatReconcileCSVNumber(&localCost),
 		formatReconcileCSVNumber(&upstreamCost),
 		formatReconcileCSVNumber(&profit),
-		"", "", "", "", "", "",
+		"", "", "", "", "", "", "",
 	}
+}
+
+// reconcileCSVDuplicateKeyLabel marks rows whose channel shares an upstream key
+// so the exported file shows why the shared cost was only counted once.
+func reconcileCSVDuplicateKeyLabel(row *model.ChannelReconcileDaily) string {
+	if !row.DuplicateKey {
+		return ""
+	}
+	others := make([]string, 0, len(row.DuplicateKeyGroup))
+	for _, id := range row.DuplicateKeyGroup {
+		if id != row.ChannelId {
+			others = append(others, fmt.Sprintf("#%d", id))
+		}
+	}
+	if len(others) == 0 {
+		return "是"
+	}
+	return "是（与 " + strings.Join(others, "、") + " 共用）"
 }
 
 func formatReconcileCSVNumber(value *float64) string {
