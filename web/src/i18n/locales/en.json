@@ -8288,6 +8288,21 @@
     "Failed to send test notification": "Failed to send test notification",
     "Failed to unbind Telegram account": "Failed to unbind Telegram account",
     "Please bind your Telegram account first": "Please bind your Telegram account first",
-    "Click the button to open Telegram and press Start in the bot to finish binding": "Click the button to open Telegram and press Start in the bot to finish binding"
+    "Click the button to open Telegram and press Start in the bot to finish binding": "Click the button to open Telegram and press Start in the bot to finish binding",
+    "Upstream face value factor settings": "Upstream face value factor settings",
+    "Upstream face value factor": "Upstream face value factor",
+    "One upstream dollar is recorded as N credit units, so upstream cost and balance are divided by this factor. This is rare; channels without a factor default to 1. Example: a top-up of 1000 credited as 10000 means 10.": "One upstream dollar is recorded as N credit units, so upstream cost and balance are divided by this factor. This is rare; channels without a factor default to 1. Example: a top-up of 1000 credited as 10000 means 10.",
+    "Factor must be greater than 0": "Factor must be greater than 0",
+    "Face value factors saved": "Face value factors saved",
+    "Failed to save face value factors": "Failed to save face value factors",
+    "Reconcile again to apply the new factors": "Reconcile again to apply the new factors",
+    "Upstream cost divided by {{rate}}": "Upstream cost divided by {{rate}}",
+    "Profitability": "Profitability",
+    "No face value factor set": "No face value factor set",
+    "Upstream readings are used as-is. Set a factor when the upstream credits and bills at a multiple.": "Upstream readings are used as-is. Set a factor when the upstream credits and bills at a multiple.",
+    "Apply by upstream address": "Apply by upstream address",
+    "Select an upstream address": "Select an upstream address",
+    "Apply to {{count}} channels": "Apply to {{count}} channels",
+    "Filled {{count}} channels, save to apply": "Filled {{count}} channels, save to apply"
   }
 }

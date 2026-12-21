@@ -55,6 +55,7 @@ import {
   getReconciliationBreakdown,
   getReconciliationDifferences,
   getReconciliationKeyHistory,
+  getReconciliationUnitRates,
   updateReconciliationDifference,
   type ReconciliationBreakdownDimension,
   type ReconciliationDifferenceRow,
@@ -62,6 +63,7 @@ import {
   type ReconciliationKeyHistoryEntry,
   type ReconciliationTaskStatus,
 } from '../api'
+import { MissingUnitRateBadge, UnitRateBadge } from './unit-rate-badges'
 
 const QUERY_ROOT_KEY = ['channel-reconciliation'] as const
 
@@ -69,6 +71,7 @@ const DIFFERENCE_CATEGORIES = [
   'shared_key',
   'key_rotated',
   'price_diff',
+  'unit_rate',
   'upstream_error',
   'other',
 ] as const
@@ -146,6 +149,8 @@ export function TaskStatusBar(props: TaskStatusBarProps) {
 
 interface DifferenceRowEditorProps {
   row: ReconciliationDifferenceRow
+  /** Channels that already have a configured rate; undefined while unknown. */
+  configuredRateChannelIds: Set<number> | undefined
 }
 
 function DifferenceRowEditor(props: DifferenceRowEditorProps) {
@@ -191,6 +196,11 @@ function DifferenceRowEditor(props: DifferenceRowEditorProps) {
           {props.row.duplicate_key && (
             <Badge variant='secondary'>{t('Shared key')}</Badge>
           )}
+          <UnitRateBadge rate={props.row.upstream_unit_rate} />
+          {props.configuredRateChannelIds != null &&
+            !props.configuredRateChannelIds.has(props.row.channel_id) && (
+              <MissingUnitRateBadge />
+            )}
         </div>
         <div className='text-muted-foreground text-xs'>
           #{props.row.channel_id}
@@ -199,7 +209,13 @@ function DifferenceRowEditor(props: DifferenceRowEditorProps) {
       <TableCell className='text-right tabular-nums'>
         {formatUsd(props.row.local_cost)}
       </TableCell>
-      <TableCell className='text-right tabular-nums'>
+      <TableCell
+        className={cn(
+          'text-right tabular-nums',
+          props.row.upstream_unit_rate > 1 &&
+            'font-medium text-amber-600 dark:text-amber-400'
+        )}
+      >
         {formatUsd(props.row.upstream_cost)}
       </TableCell>
       <TableCell
@@ -225,6 +241,7 @@ function DifferenceRowEditor(props: DifferenceRowEditorProps) {
                   shared_key: 'Shared key',
                   key_rotated: 'Key rotated',
                   price_diff: 'Price difference',
+                  unit_rate: 'Upstream face value factor',
                   upstream_error: 'Upstream error',
                   other: 'Other',
                 }[item]
@@ -297,6 +314,18 @@ export function DifferencesPanel(props: DifferencesPanelProps) {
       getReconciliationDifferences(props.startDate, props.endDate, 0.01, signal),
   })
 
+  const unitRatesQuery = useQuery({
+    queryKey: [...QUERY_ROOT_KEY, 'unit-rates'],
+    retry: false,
+    meta: { errorToast: false },
+    queryFn: ({ signal }) => getReconciliationUnitRates(signal),
+  })
+
+  const configuredRateChannelIds =
+    unitRatesQuery.data == null
+      ? undefined
+      : new Set(unitRatesQuery.data.map((item) => item.channel_id))
+
   const view: ReconciliationDifferences | undefined = query.data
 
   return (
@@ -348,6 +377,7 @@ export function DifferencesPanel(props: DifferencesPanelProps) {
                   <DifferenceRowEditor
                     key={`${row.date}-${row.channel_id}`}
                     row={row}
+                    configuredRateChannelIds={configuredRateChannelIds}
                   />
                 ))}
               </TableBody>

@@ -8288,6 +8288,21 @@
     "Failed to send test notification": "發送測試通知失敗",
     "Failed to unbind Telegram account": "解除 Telegram 綁定失敗",
     "Please bind your Telegram account first": "請先綁定 Telegram 帳號",
-    "Click the button to open Telegram and press Start in the bot to finish binding": "點擊按鈕開啟 Telegram，在機器人中點擊「開始」即可完成綁定"
+    "Click the button to open Telegram and press Start in the bot to finish binding": "點擊按鈕開啟 Telegram，在機器人中點擊「開始」即可完成綁定",
+    "Upstream face value factor settings": "上游面值係數設定",
+    "Upstream face value factor": "上游面值係數",
+    "One upstream dollar is recorded as N credit units, so upstream cost and balance are divided by this factor. This is rare; channels without a factor default to 1. Example: a top-up of 1000 credited as 10000 means 10.": "上游 1 美元會記為 N 個額度單位，對帳時上游成本與餘額都會除以這個係數。這種情況較少見，未設定的渠道預設按 1 處理（上游讀數按原值計算）。例：儲值 1000 到帳 10000，填 10。",
+    "Factor must be greater than 0": "係數必須大於 0",
+    "Face value factors saved": "面值係數已儲存",
+    "Failed to save face value factors": "儲存面值係數失敗",
+    "Reconcile again to apply the new factors": "重新對帳後新的面值係數才會生效",
+    "Upstream cost divided by {{rate}}": "上游成本已除以 {{rate}}",
+    "Profitability": "獲利能力",
+    "No face value factor set": "未設定面值係數",
+    "Upstream readings are used as-is. Set a factor when the upstream credits and bills at a multiple.": "上游讀數按原值計算。若上游儲值到帳與扣費存在倍數，請在面值係數設定中配置。",
+    "Apply by upstream address": "按上游位址批次套用",
+    "Select an upstream address": "選擇上游位址",
+    "Apply to {{count}} channels": "套用至 {{count}} 個渠道",
+    "Filled {{count}} channels, save to apply": "已填入 {{count}} 個渠道，儲存後生效"
   }
 }

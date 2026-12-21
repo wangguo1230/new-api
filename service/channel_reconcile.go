@@ -650,7 +650,7 @@ func reconcileRawData(raw map[string]any) string {
 	return string(data)
 }
 
-func newAPIUsageDelta(startSnapshot, endSnapshot *model.ChannelReconcileSnapshot) (float64, bool) {
+func newAPIUsageDelta(startSnapshot, endSnapshot *model.ChannelReconcileSnapshot, unitRate float64) (float64, bool) {
 	if startSnapshot == nil || endSnapshot == nil {
 		return 0, false
 	}
@@ -664,7 +664,10 @@ func newAPIUsageDelta(startSnapshot, endSnapshot *model.ChannelReconcileSnapshot
 	if unit <= 0 {
 		unit = common.QuotaPerUnit
 	}
-	return (endSnapshot.UpstreamTotalUsedQuota - startSnapshot.UpstreamTotalUsedQuota) / unit, true
+	if unitRate <= 0 {
+		unitRate = 1
+	}
+	return (endSnapshot.UpstreamTotalUsedQuota - startSnapshot.UpstreamTotalUsedQuota) / unit / unitRate, true
 }
 
 // newAPIUsageDeltaWithResets measures usage between two snapshots and restarts
@@ -687,7 +690,7 @@ func newAPIUsageDeltaWithResets(channelId int, startSnapshot, endSnapshot *model
 			}
 		}
 	}
-	cost, ok = newAPIUsageDelta(baseline, endSnapshot)
+	cost, ok = newAPIUsageDelta(baseline, endSnapshot, ReconcileUpstreamUnitRate(channelId))
 	if !ok {
 		return 0, false, false
 	}
@@ -714,7 +717,7 @@ func buildNewAPIReconcileDaily(channel *model.Channel, dates []string, now time.
 		if err != nil || endSnapshot == nil {
 			continue
 		}
-		if cost, ok := newAPIUsageDelta(startSnapshot, endSnapshot); ok {
+		if cost, ok := newAPIUsageDelta(startSnapshot, endSnapshot, ReconcileUpstreamUnitRate(channel.Id)); ok {
 			result[date] = cost
 		}
 	}

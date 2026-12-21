@@ -8288,6 +8288,21 @@
     "Failed to send test notification": "发送测试通知失败",
     "Failed to unbind Telegram account": "解除 Telegram 绑定失败",
     "Please bind your Telegram account first": "请先绑定 Telegram 账号",
-    "Click the button to open Telegram and press Start in the bot to finish binding": "点击按钮打开 Telegram，在机器人中点击“开始”即可完成绑定"
+    "Click the button to open Telegram and press Start in the bot to finish binding": "点击按钮打开 Telegram，在机器人中点击“开始”即可完成绑定",
+    "Upstream face value factor settings": "上游面值系数设置",
+    "Upstream face value factor": "上游面值系数",
+    "One upstream dollar is recorded as N credit units, so upstream cost and balance are divided by this factor. This is rare; channels without a factor default to 1. Example: a top-up of 1000 credited as 10000 means 10.": "上游 1 美元会记为 N 个额度单位，对账时上游成本与余额都会除以这个系数。这种情况较少见，未设置的渠道默认按 1 处理（上游读数按原值计算）。例：充值 1000 到账 10000，填 10。",
+    "Factor must be greater than 0": "系数必须大于 0",
+    "Face value factors saved": "面值系数已保存",
+    "Failed to save face value factors": "保存面值系数失败",
+    "Reconcile again to apply the new factors": "重新对账后新的面值系数才会生效",
+    "Upstream cost divided by {{rate}}": "上游成本已除以 {{rate}}",
+    "Profitability": "盈利能力",
+    "No face value factor set": "未设置面值系数",
+    "Upstream readings are used as-is. Set a factor when the upstream credits and bills at a multiple.": "上游读数按原值计算。若上游充值到账与扣费存在倍数，请在面值系数设置中配置。",
+    "Apply by upstream address": "按上游地址批量应用",
+    "Select an upstream address": "选择上游地址",
+    "Apply to {{count}} channels": "应用到 {{count}} 个渠道",
+    "Filled {{count}} channels, save to apply": "已填入 {{count}} 个渠道，保存后生效"
   }
 }

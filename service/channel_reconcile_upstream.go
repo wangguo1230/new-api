@@ -247,18 +247,24 @@ func FetchNewAPIUsage(channel *model.Channel) (*UpstreamQuotaUsage, error) {
 	if usage.Data.UserQuota != nil {
 		remaining = math.Min(remaining, usage.Data.UserQuota.TotalAvailable)
 	}
+	// The upstream account may credit and bill at a multiple of the paid
+	// amount, so the balance is divided by the channel's unit rate. The
+	// cumulative usage counter stays raw: the ledger converts it when it
+	// derives a period cost.
+	unitRate := ReconcileUpstreamUnitRate(channel.Id)
 	var balance *float64
 	if !math.IsInf(remaining, 1) {
-		value := remaining / quotaPerUnit
+		value := remaining / quotaPerUnit / unitRate
 		balance = &value
 	}
 
 	raw := map[string]any{
-		"quota_per_unit":    quotaPerUnit,
-		"total_used":        usage.Data.TotalUsed,
-		"total_available":   usage.Data.TotalAvailable,
-		"unlimited_quota":   usage.Data.UnlimitedQuota,
-		"balance_available": balance != nil,
+		"quota_per_unit":     quotaPerUnit,
+		"upstream_unit_rate": unitRate,
+		"total_used":         usage.Data.TotalUsed,
+		"total_available":    usage.Data.TotalAvailable,
+		"unlimited_quota":    usage.Data.UnlimitedQuota,
+		"balance_available":  balance != nil,
 	}
 	if usage.Data.UserQuota != nil {
 		raw["user_quota_total_available"] = usage.Data.UserQuota.TotalAvailable
@@ -438,6 +444,23 @@ func FetchSub2APIUsageRange(channel *model.Channel, startDate, endDate, timezone
 	if usage.Subscription != nil {
 		raw["subscription"] = usage.Subscription
 	}
+
+	// An upstream account may credit and bill at a multiple of the paid amount.
+	// Divide cost and balance by the channel's unit rate so the ledger stores
+	// real USD, and keep the raw readings in Raw for troubleshooting.
+	unitRate := ReconcileUpstreamUnitRate(channel.Id)
+	if unitRate != 1 {
+		for date, cost := range daily {
+			daily[date] = cost / unitRate
+		}
+		total /= unitRate
+		if balance != nil {
+			converted := *balance / unitRate
+			balance = &converted
+		}
+	}
+	raw["upstream_unit_rate"] = unitRate
+
 	return &Sub2APIUsageRange{
 		TotalActualCost: total,
 		Daily:           daily,

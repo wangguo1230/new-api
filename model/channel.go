@@ -1309,6 +1309,14 @@ func GetChannelsByIds(ids []int) ([]*Channel, error) {
 	return channels, err
 }
 
+// GetChannelUpstreamRefs returns the id, name and upstream address of every
+// channel without loading keys or other heavy columns.
+func GetChannelUpstreamRefs() ([]*Channel, error) {
+	var channels []*Channel
+	err := DB.Model(&Channel{}).Select("id", "name", "base_url").Order("id asc").Find(&channels).Error
+	return channels, err
+}
+
 func BatchSetChannelTag(ids []int, tag *string) error {
 	// 开启事务
 	tx := DB.Begin()
