@@ -22,9 +22,12 @@ type ChannelReconcileDaily struct {
 	UpstreamCost    *float64 `json:"upstream_cost"`
 	Profit          *float64 `json:"profit"`
 	UpstreamBalance *float64 `json:"upstream_balance"`
-	Status          string   `json:"status" gorm:"type:varchar(32)"`
-	Reason          string   `json:"reason" gorm:"type:text"`
-	FinalizedAt     *int64   `json:"finalized_at"`
+	// UpstreamUnitRate is the rate the upstream readings were divided by when
+	// the row was computed, so an adjusted row stays auditable.
+	UpstreamUnitRate float64 `json:"upstream_unit_rate"`
+	Status           string  `json:"status" gorm:"type:varchar(32)"`
+	Reason           string  `json:"reason" gorm:"type:text"`
+	FinalizedAt      *int64  `json:"finalized_at"`
 	// Manual fields are filled by an operator when a diff needs a decision.
 	// A manual upstream cost overrides the reading and is preserved across
 	// recomputes.
@@ -61,6 +64,7 @@ func UpsertChannelReconcileDaily(rows []*ChannelReconcileDaily) error {
 			"upstream_cost",
 			"profit",
 			"upstream_balance",
+			"upstream_unit_rate",
 			"status",
 			"reason",
 			"finalized_at",

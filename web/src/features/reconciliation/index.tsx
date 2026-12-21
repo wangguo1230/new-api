@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
-import { AlertTriangle, Download, KeyRound, Loader2, RefreshCw } from 'lucide-react'
+import { AlertTriangle, Download, KeyRound, Loader2, RefreshCw, Settings2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -68,6 +68,7 @@ import {
   getReconciliationHistory,
   getReconciliationRange,
   getReconciliationTaskStatus,
+  getReconciliationUnitRates,
   refreshReconciliationRange,
   type ReconciliationDailyChannel,
   type ReconciliationDailySummary,
@@ -82,6 +83,12 @@ import {
   KeyHistoryDialog,
   TaskStatusBar,
 } from './components/reconcile-panels'
+import {
+  MissingUnitRateBadge,
+  UnitRateBadge,
+} from './components/unit-rate-badges'
+import { UnitRateDialog } from './components/unit-rate-dialog'
+import { localToUpstreamRatio } from './lib/unit-ratio'
 
 const QUERY_ROOT_KEY = ['channel-reconciliation'] as const
 
@@ -232,6 +239,8 @@ function SummaryCards(props: SummaryCardsProps) {
 
 interface ChannelsTableProps {
   channels: ReconciliationRangeChannel[]
+  /** Channels that already have a configured rate; undefined while unknown. */
+  configuredRateChannelIds: Set<number> | undefined
   onShowKeys: (channelId: number) => void
 }
 
@@ -252,6 +261,7 @@ function ChannelsTable(props: ChannelsTableProps) {
             <TableHead>{t('Upstream type')}</TableHead>
             <TableHead className='text-right'>{t('Local cost')}</TableHead>
             <TableHead className='text-right'>{t('Upstream cost')}</TableHead>
+            <TableHead className='text-right'>{t('Profitability')}</TableHead>
             <TableHead className='text-right'>{t('Channel profit')}</TableHead>
             <TableHead className='text-right'>
               {t('Upstream balance')}
@@ -263,6 +273,10 @@ function ChannelsTable(props: ChannelsTableProps) {
         <TableBody>
           {props.channels.map((channel) => {
             const loss = channel.profit != null && channel.profit < 0
+            const profitability = localToUpstreamRatio(
+              channel.local_cost,
+              channel.upstream_cost
+            )
             return (
               <TableRow
                 key={channel.channel_id}
@@ -299,6 +313,11 @@ function ChannelsTable(props: ChannelsTableProps) {
                         </TooltipContent>
                       </Tooltip>
                     )}
+                    <UnitRateBadge rate={channel.upstream_unit_rate} />
+                    {props.configuredRateChannelIds != null &&
+                      !props.configuredRateChannelIds.has(
+                        channel.channel_id
+                      ) && <MissingUnitRateBadge />}
                     {(channel.key_rotation_count ?? 0) > 0 && (
                       <Button
                         type='button'
@@ -322,8 +341,27 @@ function ChannelsTable(props: ChannelsTableProps) {
                 <TableCell className='text-right tabular-nums'>
                   {formatAmount(channel.local_cost)}
                 </TableCell>
-                <TableCell className='text-right tabular-nums'>
+                <TableCell
+                  className={cn(
+                    'text-right tabular-nums',
+                    channel.upstream_unit_rate > 1 &&
+                      'font-medium text-amber-600 dark:text-amber-400'
+                  )}
+                >
                   {formatAmount(channel.upstream_cost)}
+                </TableCell>
+                <TableCell className='text-right tabular-nums'>
+                  <span
+                    className={cn(
+                      profitability != null &&
+                        profitability < 1 &&
+                        'text-emerald-600 dark:text-emerald-400'
+                    )}
+                  >
+                    {profitability == null
+                      ? '—'
+                      : `${(profitability * 100).toFixed(2)}%`}
+                  </span>
                 </TableCell>
                 <TableCell
                   className={cn(
@@ -580,6 +618,7 @@ export function ReconciliationPage() {
   const rangeInvalid = startDate > endDate
 
   const [keyChannelId, setKeyChannelId] = useState<number | null>(null)
+  const [unitRateOpen, setUnitRateOpen] = useState(false)
 
   const taskStatusQuery = useQuery({
     queryKey: [...QUERY_ROOT_KEY, 'task-status'],
@@ -607,6 +646,20 @@ export function ReconciliationPage() {
     queryFn: ({ signal }) =>
       getReconciliationHistory(startDate, endDate, signal),
   })
+
+  const unitRatesQuery = useQuery({
+    queryKey: [...QUERY_ROOT_KEY, 'unit-rates'],
+    retry: false,
+    meta: { errorToast: false },
+    queryFn: ({ signal }) => getReconciliationUnitRates(signal),
+  })
+
+  // Undefined while loading, so no channel is marked as missing a rate before
+  // the configured list is known.
+  const configuredRateChannelIds = useMemo(() => {
+    if (unitRatesQuery.data == null) return undefined
+    return new Set(unitRatesQuery.data.map((item) => item.channel_id))
+  }, [unitRatesQuery.data])
 
   const [confirmExisting, setConfirmExisting] = useState(false)
 
@@ -750,6 +803,14 @@ export function ReconciliationPage() {
             )}
             {t('Export CSV')}
           </Button>
+          <Button
+            type='button'
+            variant='outline'
+            onClick={() => setUnitRateOpen(true)}
+          >
+            <Settings2 className='size-4' />
+            {t('Upstream face value factor settings')}
+          </Button>
         </div>
       </header>
 
@@ -781,6 +842,7 @@ export function ReconciliationPage() {
               <CardContent className='px-0'>
                 <ChannelsTable
                   channels={range.channels}
+                  configuredRateChannelIds={configuredRateChannelIds}
                   onShowKeys={setKeyChannelId}
                 />
               </CardContent>
@@ -823,6 +885,8 @@ export function ReconciliationPage() {
           if (!open) setKeyChannelId(null)
         }}
       />
+
+      <UnitRateDialog open={unitRateOpen} onOpenChange={setUnitRateOpen} />
     </section>
   )
 }

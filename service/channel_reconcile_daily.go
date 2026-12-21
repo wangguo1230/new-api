@@ -33,6 +33,7 @@ type ReconcileDailyChannel struct {
 	UpstreamCost       *float64 `json:"upstream_cost"`
 	Profit             *float64 `json:"profit"`
 	UpstreamBalance    *float64 `json:"upstream_balance"`
+	UpstreamUnitRate   float64  `json:"upstream_unit_rate"`
 	Status             string   `json:"status"`
 	Reason             string   `json:"reason"`
 	ReasonCategory     string   `json:"reason_category"`
@@ -235,6 +236,7 @@ func buildReconcileDailyResponse(date string, isToday bool, loc *time.Location, 
 			UpstreamCost:       row.UpstreamCost,
 			Profit:             row.Profit,
 			UpstreamBalance:    row.UpstreamBalance,
+			UpstreamUnitRate:   reconcileRowUnitRate(row),
 			Status:             row.Status,
 			Reason:             row.Reason,
 			ReasonCategory:     row.ReasonCategory,
@@ -412,6 +414,7 @@ func GetChannelReconcileRange(startDate, endDate string) (*ReconcileRangeView, e
 			aggregate.channel.Note = row.Note
 			aggregate.channel.ManualUpstreamCost = row.ManualUpstreamCost
 			aggregate.channel.HandledAt = row.HandledAt
+			aggregate.channel.UpstreamUnitRate = reconcileRowUnitRate(row)
 			aggregate.channel.DuplicateKey = row.DuplicateKey
 			aggregate.channel.DuplicateKeyGroup = row.DuplicateKeyGroup
 			if row.UpstreamBalance != nil {
@@ -969,13 +972,14 @@ func buildReconcileChannelDailyRows(channel *model.Channel, dates []string, toda
 			quota = byChannel[channel.Id]
 		}
 		row := &model.ChannelReconcileDaily{
-			Date:         date,
-			ChannelId:    channel.Id,
-			ChannelName:  channel.Name,
-			ChannelType:  channel.Type,
-			UpstreamType: ReconcileUpstreamUnknown,
-			LocalCost:    float64(quota) / common.QuotaPerUnit,
-			Status:       ReconcileStatusUnavailable,
+			Date:             date,
+			ChannelId:        channel.Id,
+			ChannelName:      channel.Name,
+			ChannelType:      channel.Type,
+			UpstreamType:     ReconcileUpstreamUnknown,
+			LocalCost:        float64(quota) / common.QuotaPerUnit,
+			UpstreamUnitRate: ReconcileUpstreamUnitRate(channel.Id),
+			Status:           ReconcileStatusUnavailable,
 		}
 		if date != today {
 			finalized := now.Unix()
@@ -1223,6 +1227,7 @@ var reconcileDifferenceCategories = map[string]bool{
 	"shared_key":     true,
 	"key_rotated":    true,
 	"price_diff":     true,
+	"unit_rate":      true,
 	"upstream_error": true,
 	"other":          true,
 }
@@ -1241,6 +1246,7 @@ type ReconcileDifferenceRow struct {
 	Note               string   `json:"note"`
 	ManualUpstreamCost *float64 `json:"manual_upstream_cost"`
 	HandledAt          *int64   `json:"handled_at"`
+	UpstreamUnitRate   float64  `json:"upstream_unit_rate"`
 	DuplicateKey       bool     `json:"duplicate_key"`
 	DuplicateKeyGroup  []int    `json:"duplicate_key_group,omitempty"`
 }
@@ -1279,9 +1285,19 @@ func reconcileDifferenceRow(row *model.ChannelReconcileDaily) ReconcileDifferenc
 		Note:               row.Note,
 		ManualUpstreamCost: row.ManualUpstreamCost,
 		HandledAt:          row.HandledAt,
+		UpstreamUnitRate:   reconcileRowUnitRate(row),
 		DuplicateKey:       row.DuplicateKey,
 		DuplicateKeyGroup:  row.DuplicateKeyGroup,
 	}
+}
+
+// reconcileRowUnitRate normalizes a stored rate: rows written before the field
+// existed read as 1.
+func reconcileRowUnitRate(row *model.ChannelReconcileDaily) float64 {
+	if row.UpstreamUnitRate <= 0 {
+		return 1
+	}
+	return row.UpstreamUnitRate
 }
 
 func reconcileDifferenceMagnitude(row ReconcileDifferenceRow) float64 {

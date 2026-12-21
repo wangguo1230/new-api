@@ -32,6 +32,8 @@ export interface ReconciliationDailyChannel {
   upstream_cost: number | null
   profit: number | null
   upstream_balance: number | null
+  /** Rate the upstream readings were divided by; 1 means no adjustment. */
+  upstream_unit_rate: number
   status: ReconciliationStatus
   reason: string
   balance_low?: boolean
@@ -137,6 +139,7 @@ export interface ReconciliationDifferenceRow {
   note: string
   manual_upstream_cost: number | null
   handled_at: number | null
+  upstream_unit_rate: number
   duplicate_key?: boolean
   duplicate_key_group?: number[]
 }
@@ -199,6 +202,18 @@ export interface ReconciliationKeyHistoryEntry {
   first_seen_at: number
   last_seen_at: number
   current: boolean
+}
+
+export interface ReconciliationUnitRate {
+  channel_id: number
+  channel_name: string
+  rate: number
+}
+
+export interface ReconciliationUnitRateChannel {
+  channel_id: number
+  channel_name: string
+  base_url: string
 }
 
 interface ApiEnvelope<T> {
@@ -340,4 +355,34 @@ export async function downloadReconciliationCsv(
     responseType: 'blob',
   })
   return res.data
+}
+
+export async function getReconciliationUnitRates(
+  signal?: AbortSignal
+): Promise<ReconciliationUnitRate[]> {
+  const res = await api.get<ApiEnvelope<ReconciliationUnitRate[]>>(
+    '/api/channel/reconciliation/unit-rates',
+    { signal }
+  )
+  return requireServerSuccess(res.data).data
+}
+
+export async function saveReconciliationUnitRates(
+  rates: ReconciliationUnitRate[]
+): Promise<ReconciliationUnitRate[]> {
+  const res = await api.put<ApiEnvelope<ReconciliationUnitRate[]>>(
+    '/api/channel/reconciliation/unit-rates',
+    { rates }
+  )
+  return requireServerSuccess(res.data).data
+}
+
+export async function getReconciliationUnitRateChannels(
+  signal?: AbortSignal
+): Promise<ReconciliationUnitRateChannel[]> {
+  const res = await api.get<ApiEnvelope<ReconciliationUnitRateChannel[]>>(
+    '/api/channel/reconciliation/unit-rate-channels',
+    { signal }
+  )
+  return requireServerSuccess(res.data).data
 }

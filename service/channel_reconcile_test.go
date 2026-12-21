@@ -727,3 +727,93 @@ func TestFetchUpstreamBodyRateLimitCooldown(t *testing.T) {
 	require.ErrorContains(t, err, "retry in")
 	require.Equal(t, int32(1), calls.Load())
 }
+
+func setReconcileUnitRatesOption(t *testing.T, raw string) {
+	t.Helper()
+	common.OptionMapRWMutex.Lock()
+	if common.OptionMap == nil {
+		common.OptionMap = make(map[string]string)
+	}
+	previous, existed := common.OptionMap[reconcileUpstreamUnitRatesOptionKey]
+	common.OptionMap[reconcileUpstreamUnitRatesOptionKey] = raw
+	common.OptionMapRWMutex.Unlock()
+
+	t.Cleanup(func() {
+		common.OptionMapRWMutex.Lock()
+		if existed {
+			common.OptionMap[reconcileUpstreamUnitRatesOptionKey] = previous
+		} else {
+			delete(common.OptionMap, reconcileUpstreamUnitRatesOptionKey)
+		}
+		common.OptionMapRWMutex.Unlock()
+	})
+}
+
+func TestReconcileUpstreamUnitRateReadsOption(t *testing.T) {
+	setReconcileUnitRatesOption(t, "")
+	require.Equal(t, 1.0, ReconcileUpstreamUnitRate(127))
+
+	setReconcileUnitRatesOption(t, `{"127":10,"abc":5,"128":0,"129":-2,"130":2000}`)
+	require.Equal(t, 10.0, ReconcileUpstreamUnitRate(127))
+	require.Equal(t, 1.0, ReconcileUpstreamUnitRate(128))
+	require.Equal(t, 1.0, ReconcileUpstreamUnitRate(129))
+	require.Equal(t, 1.0, ReconcileUpstreamUnitRate(130))
+	require.Equal(t, 1.0, ReconcileUpstreamUnitRate(999))
+	require.Equal(t, 1.0, ReconcileUpstreamUnitRate(0))
+
+	// A broken option must never break the ledger: every channel falls back to 1.
+	setReconcileUnitRatesOption(t, `not-json`)
+	require.Equal(t, 1.0, ReconcileUpstreamUnitRate(127))
+}
+
+func TestSaveReconcileUnitRatesRejectsInvalidInput(t *testing.T) {
+	require.ErrorIs(t, SaveReconcileUnitRates([]ReconcileUnitRate{{ChannelId: 0, Rate: 10}}), ErrReconcileParameter)
+	require.ErrorIs(t, SaveReconcileUnitRates([]ReconcileUnitRate{{ChannelId: 5, Rate: 0}}), ErrReconcileParameter)
+	require.ErrorIs(t, SaveReconcileUnitRates([]ReconcileUnitRate{{ChannelId: 5, Rate: -1}}), ErrReconcileParameter)
+	require.ErrorIs(t, SaveReconcileUnitRates([]ReconcileUnitRate{{ChannelId: 5, Rate: 10}, {ChannelId: 5, Rate: 2}}), ErrReconcileParameter)
+}
+
+func TestFetchSub2APIUsageRangeDividesByUnitRate(t *testing.T) {
+	setReconcileUnitRatesOption(t, `{"99010":10}`)
+
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	require.NoError(t, err)
+	today := time.Now().In(loc).Format(reconcileTimeFormat)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"isValid":true,"remaining":125,"daily_usage":[{"date":%q,"actual_cost":30}]}`, today)
+	}))
+	defer server.Close()
+
+	baseURL := server.URL
+	channel := &model.Channel{
+		Id:      99010,
+		Type:    constant.ChannelTypeSub2API,
+		Name:    "reconcile-sub2api-rate",
+		Status:  common.ChannelStatusEnabled,
+		Key:     "sk-rate",
+		BaseURL: &baseURL,
+	}
+
+	usage, err := FetchSub2APIUsageRange(channel, today, today, "Asia/Shanghai")
+	require.NoError(t, err)
+	require.InDelta(t, 3.0, usage.TotalActualCost, 1e-9)
+	require.Equal(t, map[string]float64{today: 3}, usage.Daily)
+	require.NotNil(t, usage.BalanceUsd)
+	require.InDelta(t, 12.5, *usage.BalanceUsd, 1e-9)
+	require.Equal(t, 10.0, usage.Raw["upstream_unit_rate"])
+}
+
+func TestNewAPIUsageDeltaDividesByUnitRate(t *testing.T) {
+	start := &model.ChannelReconcileSnapshot{UpstreamTotalUsedQuota: 1000, QuotaPerUnit: 100}
+	end := &model.ChannelReconcileSnapshot{UpstreamTotalUsedQuota: 1500, QuotaPerUnit: 100}
+
+	cost, ok := newAPIUsageDelta(start, end, 1)
+	require.True(t, ok)
+	require.InDelta(t, 5.0, cost, 1e-9)
+
+	cost, ok = newAPIUsageDelta(start, end, 10)
+	require.True(t, ok)
+	require.InDelta(t, 0.5, cost, 1e-9)
+}

@@ -215,6 +215,49 @@ func GetReconcileKeyHistory(c *gin.Context) {
 	common.ApiSuccess(c, entries)
 }
 
+// GetReconcileUnitRates returns the configured upstream unit rates.
+func GetReconcileUnitRates(c *gin.Context) {
+	items, err := service.GetReconcileUnitRates()
+	if err != nil {
+		writeReconcileServiceError(c, err)
+		return
+	}
+	common.ApiSuccess(c, items)
+}
+
+// GetReconcileUnitRateChannels lists channels with their upstream address so a
+// rate can be applied to every channel sharing one address.
+func GetReconcileUnitRateChannels(c *gin.Context) {
+	items, err := service.GetReconcileUnitRateChannels()
+	if err != nil {
+		writeReconcileServiceError(c, err)
+		return
+	}
+	common.ApiSuccess(c, items)
+}
+
+// SaveReconcileUnitRates replaces the configured upstream unit rates and
+// returns the stored result.
+func SaveReconcileUnitRates(c *gin.Context) {
+	var request struct {
+		Rates []service.ReconcileUnitRate `json:"rates"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		common.ApiErrorStatus(c, http.StatusBadRequest, errors.New("Invalid request body"))
+		return
+	}
+	if err := service.SaveReconcileUnitRates(request.Rates); err != nil {
+		writeReconcileServiceError(c, err)
+		return
+	}
+	items, err := service.GetReconcileUnitRates()
+	if err != nil {
+		writeReconcileServiceError(c, err)
+		return
+	}
+	common.ApiSuccess(c, items)
+}
+
 func parseReconcilePeriodQuery(c *gin.Context) (string, int64, int64, error) {
 	periodType := c.DefaultQuery("period", service.ReconcilePeriodToday)
 	startTs, err := parseOptionalQueryInt64(c, "start")
