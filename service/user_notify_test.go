@@ -262,3 +262,97 @@ func TestTelegramNotifySendsMessageToChat(t *testing.T) {
 	assert.Equal(t, "/bot999999:NOTIFY-BOT/sendMessage", path)
 	assert.Equal(t, "-1001234567890", form.Get("chat_id"))
 }
+
+// A test notice only reaches the target the user already saved for the
+// requested method, and a method without a saved target fails instead of
+// quietly reporting success.
+func TestSendUserTestNotifyUsesSavedTarget(t *testing.T) {
+	previousDB := model.DB
+	previousClient, previousBase := httpClient, telegramAPIBase
+	previousCache, previousRedis := common.MemoryCacheEnabled, common.RedisEnabled
+	previousBotToken := system_setting.TelegramNotifyBotToken
+	previousSMTPServer, previousSMTPAccount, previousSMTPFrom := common.SMTPServer, common.SMTPAccount, common.SMTPFrom
+	fetch := system_setting.GetFetchSetting()
+	previousFetch := *fetch
+	common.OptionMapRWMutex.Lock()
+	previousOptions := common.OptionMap
+	common.OptionMap = map[string]string{}
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		model.DB = previousDB
+		httpClient, telegramAPIBase = previousClient, previousBase
+		common.MemoryCacheEnabled, common.RedisEnabled = previousCache, previousRedis
+		system_setting.TelegramNotifyBotToken = previousBotToken
+		common.SMTPServer, common.SMTPAccount, common.SMTPFrom = previousSMTPServer, previousSMTPAccount, previousSMTPFrom
+		*fetch = previousFetch
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap = previousOptions
+		common.OptionMapRWMutex.Unlock()
+	})
+	common.MemoryCacheEnabled, common.RedisEnabled = false, false
+	system_setting.TelegramNotifyBotToken = "999999:NOTIFY-BOT"
+	common.SMTPServer, common.SMTPAccount, common.SMTPFrom = "", "", ""
+	fetch.EnableSSRFProtection = false
+
+	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, database.AutoMigrate(&model.User{}))
+	model.DB = database
+
+	var mutex sync.Mutex
+	var telegramPath, telegramChat, webhookTitle string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mutex.Lock()
+		defer mutex.Unlock()
+		if strings.HasSuffix(r.URL.Path, "/sendMessage") {
+			_ = r.ParseForm()
+			telegramPath, telegramChat = r.URL.Path, r.Form.Get("chat_id")
+			_, _ = fmt.Fprint(w, `{"ok":true}`)
+			return
+		}
+		var payload WebhookPayload
+		if err := common.DecodeJson(r.Body, &payload); err == nil {
+			webhookTitle = payload.Title
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(server.Close)
+	httpClient, telegramAPIBase = server.Client(), server.URL
+
+	telegramSetting, err := common.Marshal(dto.UserSetting{NotifyType: dto.NotifyTypeTelegram, TelegramChatId: "-1001234567890"})
+	require.NoError(t, err)
+	webhookSetting, err := common.Marshal(dto.UserSetting{NotifyType: dto.NotifyTypeWebhook, WebhookUrl: server.URL + "/hook"})
+	require.NoError(t, err)
+	telegramUser := model.User{Username: "telegram-user", AffCode: "telegram-user", Status: common.UserStatusEnabled, Setting: string(telegramSetting)}
+	require.NoError(t, database.Create(&telegramUser).Error)
+	webhookUser := model.User{Username: "webhook-user", AffCode: "webhook-user", Status: common.UserStatusEnabled, Setting: string(webhookSetting)}
+	require.NoError(t, database.Create(&webhookUser).Error)
+	accountEmailUser := model.User{Username: "account-email-user", AffCode: "account-email-user", Status: common.UserStatusEnabled, Email: "me@example.com"}
+	require.NoError(t, database.Create(&accountEmailUser).Error)
+	emptyUser := model.User{Username: "empty-user", AffCode: "empty-user", Status: common.UserStatusEnabled}
+	require.NoError(t, database.Create(&emptyUser).Error)
+
+	require.NoError(t, SendUserTestNotify(telegramUser.Id, dto.NotifyTypeTelegram))
+	mutex.Lock()
+	path, chat := telegramPath, telegramChat
+	mutex.Unlock()
+	assert.Equal(t, "/bot999999:NOTIFY-BOT/sendMessage", path)
+	assert.Equal(t, "-1001234567890", chat)
+
+	require.NoError(t, SendUserTestNotify(webhookUser.Id, dto.NotifyTypeWebhook))
+	mutex.Lock()
+	title := webhookTitle
+	mutex.Unlock()
+	assert.Equal(t, "通知测试", title)
+
+	// The account email is the target when no notification email is saved, so
+	// the failure comes from sending, not from a missing target.
+	err = SendUserTestNotify(accountEmailUser.Id, dto.NotifyTypeEmail)
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, ErrNotifyTargetNotConfigured)
+
+	require.ErrorIs(t, SendUserTestNotify(emptyUser.Id, dto.NotifyTypeEmail), ErrNotifyTargetNotConfigured)
+	require.ErrorIs(t, SendUserTestNotify(telegramUser.Id, dto.NotifyTypeBark), ErrNotifyTargetNotConfigured)
+	require.ErrorIs(t, SendUserTestNotify(emptyUser.Id, dto.NotifyTypeTelegram), ErrTelegramNotBound)
+	require.ErrorIs(t, SendUserTestNotify(telegramUser.Id, "sms"), ErrNotifyTypeNotSupported)
+}

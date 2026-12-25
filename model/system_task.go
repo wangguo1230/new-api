@@ -19,16 +19,17 @@ const (
 	SystemTaskStatusSucceeded SystemTaskStatus = "succeeded"
 	SystemTaskStatusFailed    SystemTaskStatus = "failed"
 
-	SystemTaskTypeLogCleanup       = "log_cleanup"
-	SystemTaskTypeChannelTest      = "channel_test"
-	SystemTaskTypeModelUpdate      = "model_update"
-	SystemTaskTypeMidjourneyPoll   = "midjourney_poll"
-	SystemTaskTypeAsyncTaskPoll    = "async_task_poll"
-	SystemTaskTypeChannelBalance   = "channel_balance"
-	SystemTaskTypeChannelReconcile = "channel_reconcile_snapshot"
-	SystemTaskTypePelicanTest      = "pelican_test"
-	SystemTaskTypeChannelProbe     = "channel_status_probe"
-	SystemTaskTypeCleanup          = "system_task_cleanup"
+	SystemTaskTypeLogCleanup          = "log_cleanup"
+	SystemTaskTypeChannelTest         = "channel_test"
+	SystemTaskTypeModelUpdate         = "model_update"
+	SystemTaskTypeMidjourneyPoll      = "midjourney_poll"
+	SystemTaskTypeAsyncTaskPoll       = "async_task_poll"
+	SystemTaskTypeChannelBalance      = "channel_balance"
+	SystemTaskTypeChannelReconcile    = "channel_reconcile_snapshot"
+	SystemTaskTypePelicanTest         = "pelican_test"
+	SystemTaskTypeChannelProbe        = "channel_status_probe"
+	SystemTaskTypeUpstreamRateMonitor = "upstream_rate_monitor"
+	SystemTaskTypeCleanup             = "system_task_cleanup"
 
 	systemTaskCleanupBatchSize = 500
 )

@@ -280,6 +280,12 @@ func userRedisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, key
 	}
 }
 
+// NotifyTestRateLimit allows one test notification per minute per user, so the
+// test button cannot be used to spam the user's own channels.
+func NotifyTestRateLimit() func(c *gin.Context) {
+	return userRateLimitFactory(1, 60, "NT")
+}
+
 // SearchRateLimit returns a per-user rate limiter for search endpoints.
 // Configurable via SEARCH_RATE_LIMIT_ENABLE / SEARCH_RATE_LIMIT / SEARCH_RATE_LIMIT_DURATION.
 func SearchRateLimit() func(c *gin.Context) {

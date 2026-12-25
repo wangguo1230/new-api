@@ -14,6 +14,23 @@ import (
 	"github.com/QuantumNous/new-api/setting/system_setting"
 )
 
+var (
+	// ErrNotifyTypeNotSupported is returned for a notification method the
+	// gateway cannot send through.
+	ErrNotifyTypeNotSupported = errors.New("unsupported notification type")
+	// ErrNotifyTargetNotConfigured is returned when the user saved no target
+	// for the requested notification method.
+	ErrNotifyTargetNotConfigured = errors.New("notification target is not configured")
+	// ErrTelegramNotBound is returned when a Telegram notice has no bot token
+	// or chat ID to send to.
+	ErrTelegramNotBound = errors.New("Telegram account is not bound")
+)
+
+// telegramBotToken returns the administrator-configured notification bot token.
+func telegramBotToken() string {
+	return strings.TrimSpace(system_setting.TelegramNotifyBotToken)
+}
+
 // telegramAPIBase is a variable so tests can point it at a local server.
 var telegramAPIBase = "https://api.telegram.org"
 
@@ -147,6 +164,59 @@ func NotifyUserWithType(userId int, userEmail string, userSetting dto.UserSettin
 		return sendTelegramNotify(botToken, chatId, data)
 	}
 	return nil
+}
+
+// SendUserTestNotify sends one test notice through the target the user already
+// saved for notifyType, so the user can confirm the binding works. The target
+// always comes from the saved settings, never from the request, so a test can
+// only reach the user's own channels.
+func SendUserTestNotify(userID int, notifyType string) error {
+	user, err := model.GetUserById(userID, true)
+	if err != nil {
+		return err
+	}
+	settings := user.GetSetting()
+	notice := dto.Notify{
+		Title:   "通知测试",
+		Content: "这是一条测试消息，钱包预警通知可以正常送达。",
+	}
+	switch notifyType {
+	case dto.NotifyTypeEmail:
+		email := strings.TrimSpace(settings.NotificationEmail)
+		if email == "" {
+			email = strings.TrimSpace(user.Email)
+		}
+		if email == "" {
+			return ErrNotifyTargetNotConfigured
+		}
+		return sendEmailNotify(email, notice)
+	case dto.NotifyTypeWebhook:
+		if settings.WebhookUrl == "" {
+			return ErrNotifyTargetNotConfigured
+		}
+		return SendWebhookNotify(settings.WebhookUrl, settings.WebhookSecret, notice)
+	case dto.NotifyTypeBark:
+		if settings.BarkUrl == "" {
+			return ErrNotifyTargetNotConfigured
+		}
+		return sendBarkNotify(settings.BarkUrl, notice)
+	case dto.NotifyTypeGotify:
+		if settings.GotifyUrl == "" || settings.GotifyToken == "" {
+			return ErrNotifyTargetNotConfigured
+		}
+		return sendGotifyNotify(settings.GotifyUrl, settings.GotifyToken, settings.GotifyPriority, notice)
+	case dto.NotifyTypeTelegram:
+		botToken := strings.TrimSpace(settings.TelegramBotToken)
+		if botToken == "" {
+			botToken = telegramBotToken()
+		}
+		chatID := strings.TrimSpace(settings.TelegramChatId)
+		if botToken == "" || chatID == "" {
+			return ErrTelegramNotBound
+		}
+		return sendTelegramNotify(botToken, chatID, notice)
+	}
+	return ErrNotifyTypeNotSupported
 }
 
 func sendEmailNotify(userEmail string, data dto.Notify) error {

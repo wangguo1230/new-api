@@ -10,10 +10,11 @@ type Notify struct {
 const ContentValueParam = "{{value}}"
 
 const (
-	NotifyTypeQuotaExceed   = "quota_exceed"
-	NotifyTypeChannelUpdate = "channel_update"
-	NotifyTypeChannelTest   = "channel_test"
-	NotifyTypePelicanTest   = "pelican_test"
+	NotifyTypeQuotaExceed        = "quota_exceed"
+	NotifyTypeChannelUpdate      = "channel_update"
+	NotifyTypeChannelTest        = "channel_test"
+	NotifyTypePelicanTest        = "pelican_test"
+	NotifyTypeUpstreamRateChange = "upstream_rate_change"
 )
 
 func NewNotify(t string, title string, content string, values []any) Notify {

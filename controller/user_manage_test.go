@@ -727,6 +727,12 @@ func TestUpdateUserSettingKeepsWhatTheRequestLeavesOut(t *testing.T) {
 			want: stored,
 		},
 		{
+			name: "telegram channel without a chat id is rejected",
+			role: common.RoleCommonUser,
+			body: `{"notify_type":"telegram","telegram_bot_token":"123456:ABC-DEF"}`,
+			want: stored,
+		},
+		{
 			name: "telegram token without bot id is rejected",
 			role: common.RoleCommonUser,
 			body: `{"notify_type":"telegram","telegram_bot_token":"not-a-token","telegram_chat_id":"123456789"}`,
@@ -767,47 +773,4 @@ func TestUpdateUserSettingKeepsWhatTheRequestLeavesOut(t *testing.T) {
 			assert.Equal(t, tc.want, user.GetSetting())
 		})
 	}
-}
-
-func TestUpdateUserSettingKeepsBoundTelegramAccount(t *testing.T) {
-	previousNotifyBotToken := system_setting.TelegramNotifyBotToken
-	system_setting.TelegramNotifyBotToken = "999999:NOTIFY-BOT"
-	t.Cleanup(func() { system_setting.TelegramNotifyBotToken = previousNotifyBotToken })
-
-	db := setupManageUserTestDB(t)
-	stored := dto.UserSetting{
-		NotifyType:       dto.NotifyTypeEmail,
-		TelegramChatId:   "123456789",
-		TelegramUsername: "alice_tg",
-		TelegramBotToken: "123456:OLD-TOKEN",
-	}
-	setting, err := common.Marshal(stored)
-	require.NoError(t, err)
-	user := model.User{Username: "bound-owner", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, AffCode: "bound-owner-aff", Setting: string(setting)}
-	require.NoError(t, db.Create(&user).Error)
-
-	putSetting := func(body string) string {
-		recorder := httptest.NewRecorder()
-		c, _ := gin.CreateTestContext(recorder)
-		c.Request = httptest.NewRequest(http.MethodPut, "/api/user/setting", strings.NewReader(body))
-		c.Request.Header.Set("Content-Type", "application/json")
-		c.Set("id", user.Id)
-		UpdateUserSetting(c)
-		return recorder.Body.String()
-	}
-
-	assert.Contains(t, putSetting(`{"notify_type":"email","notification_email":"a@b.com"}`), `"success":true`)
-	require.NoError(t, db.First(&user, user.Id).Error)
-	got := user.GetSetting()
-	assert.Equal(t, "123456789", got.TelegramChatId)
-	assert.Equal(t, "alice_tg", got.TelegramUsername)
-	assert.Equal(t, "", got.TelegramBotToken)
-
-	assert.Contains(t, putSetting(`{"notify_type":"telegram"}`), `"success":true`)
-	require.NoError(t, db.First(&user, user.Id).Error)
-	got = user.GetSetting()
-	assert.Equal(t, dto.NotifyTypeTelegram, got.NotifyType)
-	assert.Equal(t, "123456789", got.TelegramChatId)
-	assert.Equal(t, "alice_tg", got.TelegramUsername)
-	assert.Equal(t, "", got.TelegramBotToken)
 }

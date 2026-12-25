@@ -298,8 +298,8 @@ function ChannelsTable(props: ChannelsTableProps) {
                     )}
                     {channel.duplicate_key && (
                       <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Badge variant='secondary'>{t('Shared key')}</Badge>
+                        <TooltipTrigger render={<Badge variant='secondary' />}>
+                          {t('Shared key')}
                         </TooltipTrigger>
                         <TooltipContent>
                           {t(

@@ -22,6 +22,7 @@ func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(channelStatusProbeHandler{})
 	service.RegisterSystemTaskHandler(channelBalanceHandler{})
 	service.RegisterSystemTaskHandler(channelReconcileHandler{})
+	service.RegisterSystemTaskHandler(upstreamRateMonitorHandler{})
 	service.RegisterSystemTaskHandler(modelUpdateHandler{})
 	service.RegisterSystemTaskHandler(midjourneyPollHandler{})
 	service.RegisterSystemTaskHandler(asyncTaskPollHandler{})
@@ -177,6 +178,34 @@ func (channelReconcileHandler) Run(ctx context.Context, task *model.SystemTask, 
 			common.SysLog(common.LogText("channel reconcile yesterday ledger settled"))
 		}
 	}
+	status := model.SystemTaskStatusSucceeded
+	if err != nil {
+		status = model.SystemTaskStatusFailed
+	}
+	finishSystemTaskHandler(task, runnerID, status, result, err)
+}
+
+// upstreamRateMonitorHandler collects the upstream group rates of the monitored
+// channels. Monitoring pauses without Redis or without the credential key: the
+// sessions are shared through Redis, so no node may read an upstream unlocked.
+type upstreamRateMonitorHandler struct{}
+
+func (upstreamRateMonitorHandler) Type() string { return model.SystemTaskTypeUpstreamRateMonitor }
+
+func (upstreamRateMonitorHandler) Enabled() bool {
+	return service.GetUpstreamRateSettings().Enabled &&
+		service.UpstreamRateKeyAvailable() &&
+		common.RedisEnabled && common.RDB != nil
+}
+
+func (upstreamRateMonitorHandler) Interval() time.Duration {
+	return time.Duration(service.GetUpstreamRateSettings().IntervalMinutes) * time.Minute
+}
+
+func (upstreamRateMonitorHandler) NewPayload() any { return nil }
+
+func (upstreamRateMonitorHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	result, err := service.RefreshUpstreamRateMonitor(ctx)
 	status := model.SystemTaskStatusSucceeded
 	if err != nil {
 		status = model.SystemTaskStatusFailed

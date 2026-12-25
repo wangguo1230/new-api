@@ -108,3 +108,8 @@ channel.upstream_update_failed_channels: "失敗管道 ID（顯示 {{.Shown}}/{{
 channel.upstream_update_more_omitted: "（其餘 {{.Count}} 個已省略）"
 
 channel.notify_scheduled_subject: "渠道「{{.Name}}」(#{{.Id}}) 外掛通知"
+
+# 上游分組倍率變動通知
+upstream_rate.change_notify_subject: "上游分組倍率變動：{{.Channel}}"
+upstream_rate.change_notify_content: "渠道：{{.Channel}}（#{{.ChannelId}}）\n上游站點：{{.Site}}\n分組：{{.Group}}（{{.GroupId}}）\n倍率：{{.Old}} → {{.New}}（{{.Delta}}）\n預計每天影響（按渠道估算）：{{.Impact}}"
+upstream_rate.change_cannot_estimate: "無法估算"

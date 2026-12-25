@@ -120,14 +120,14 @@ export interface UserSettings {
   telegram_bot_token?: string
   /** Telegram chat ID */
   telegram_chat_id?: string
-  /** Bound Telegram username */
-  telegram_username?: string
   /** Accept unset model ratio model */
   accept_unset_model_ratio_model?: boolean
   /** Record IP log */
   record_ip_log?: boolean
   /** Receive upstream model update notifications (admin only) */
   upstream_model_update_notify_enabled?: boolean
+  /** Receive upstream group rate change notifications (admin only) */
+  upstream_rate_change_notify_enabled?: boolean
   /** Receive channel notifications (admin only); absent means on for root only */
   channel_notify_enabled?: boolean
   /** Preferred interface/API response language */
@@ -175,6 +175,7 @@ export interface UpdateUserSettingsRequest {
   accept_unset_model_ratio_model?: boolean
   record_ip_log?: boolean
   upstream_model_update_notify_enabled?: boolean
+  upstream_rate_change_notify_enabled?: boolean
   channel_notify_enabled?: boolean
 }
 
