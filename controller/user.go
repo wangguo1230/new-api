@@ -1333,6 +1333,7 @@ type UpdateUserSettingRequest struct {
 	TelegramBotToken                 string  `json:"telegram_bot_token,omitempty"`
 	TelegramChatId                   string  `json:"telegram_chat_id,omitempty"`
 	UpstreamModelUpdateNotifyEnabled *bool   `json:"upstream_model_update_notify_enabled,omitempty"`
+	UpstreamRateChangeNotifyEnabled  *bool   `json:"upstream_rate_change_notify_enabled,omitempty"`
 	ChannelNotifyEnabled             *bool   `json:"channel_notify_enabled,omitempty"`
 	AcceptUnsetModelRatioModel       bool    `json:"accept_unset_model_ratio_model"`
 	RecordIpLog                      bool    `json:"record_ip_log"`
@@ -1423,6 +1424,10 @@ func UpdateUserSetting(c *gin.Context) {
 	if req.QuotaWarningType == dto.NotifyTypeTelegram {
 		req.TelegramBotToken = strings.TrimSpace(req.TelegramBotToken)
 		req.TelegramChatId = strings.TrimSpace(req.TelegramChatId)
+		if req.TelegramChatId == "" {
+			common.ApiErrorT(c, "Telegram chat ID cannot be empty")
+			return
+		}
 		if req.TelegramBotToken != "" {
 			botId, secret, ok := strings.Cut(req.TelegramBotToken, ":")
 			if !ok || botId == "" || secret == "" || strings.ContainsAny(req.TelegramBotToken, " \t\r\n/?#") {
@@ -1459,17 +1464,20 @@ func UpdateUserSetting(c *gin.Context) {
 		if req.UpstreamModelUpdateNotifyEnabled != nil {
 			settings.UpstreamModelUpdateNotifyEnabled = *req.UpstreamModelUpdateNotifyEnabled
 		}
+		if req.UpstreamRateChangeNotifyEnabled != nil {
+			settings.UpstreamRateChangeNotifyEnabled = *req.UpstreamRateChangeNotifyEnabled
+		}
 		if req.ChannelNotifyEnabled != nil {
 			settings.ChannelNotifyEnabled = req.ChannelNotifyEnabled
 		}
 	}
 
-	// 只保留所选通知方式的配置，其他方式的配置清空；Telegram 绑定关系保留，切换方式后无需重新绑定
+	// 只保留所选通知方式的配置，其他方式的配置清空
 	settings.WebhookUrl, settings.WebhookSecret = "", ""
 	settings.NotificationEmail = ""
 	settings.BarkUrl = ""
 	settings.GotifyUrl, settings.GotifyToken, settings.GotifyPriority = "", "", 0
-	settings.TelegramBotToken = ""
+	settings.TelegramBotToken, settings.TelegramChatId = "", ""
 	switch req.QuotaWarningType {
 	case dto.NotifyTypeWebhook:
 		settings.WebhookUrl = req.WebhookUrl
@@ -1488,16 +1496,8 @@ func UpdateUserSetting(c *gin.Context) {
 			settings.GotifyPriority = req.GotifyPriority
 		}
 	case dto.NotifyTypeTelegram:
-		if req.TelegramChatId != "" {
-			if req.TelegramChatId != settings.TelegramChatId {
-				settings.TelegramUsername = ""
-			}
-			settings.TelegramChatId = req.TelegramChatId
-		} else if strings.TrimSpace(settings.TelegramChatId) == "" {
-			common.ApiErrorT(c, "Please bind your Telegram account first")
-			return
-		}
 		settings.TelegramBotToken = req.TelegramBotToken
+		settings.TelegramChatId = req.TelegramChatId
 	}
 
 	// 更新用户设置
@@ -1507,4 +1507,33 @@ func UpdateUserSetting(c *gin.Context) {
 	}
 
 	common.ApiSuccessT(c, "Settings updated", nil)
+}
+
+// SendUserTestNotify sends one test notice through the notification method the
+// user already saved, so the user can confirm the binding works.
+func SendUserTestNotify(c *gin.Context) {
+	var req struct {
+		NotifyType string `json:"notify_type"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+
+	err := service.SendUserTestNotify(c.GetInt("id"), req.NotifyType)
+	if err == nil {
+		common.ApiSuccess(c, nil)
+		return
+	}
+	switch {
+	case errors.Is(err, service.ErrTelegramNotBound):
+		common.ApiErrorT(c, "Please bind your Telegram account first")
+	case errors.Is(err, service.ErrNotifyTargetNotConfigured):
+		common.ApiErrorT(c, "Please save your notification settings first")
+	case errors.Is(err, service.ErrNotifyTypeNotSupported):
+		common.ApiErrorT(c, "Invalid notification method")
+	default:
+		common.SysError(common.LogText("failed to send test notification: %s", err.Error()))
+		common.ApiErrorT(c, "Failed to send test notification")
+	}
 }

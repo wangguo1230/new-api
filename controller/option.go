@@ -446,13 +446,6 @@ func UpdateOption(c *gin.Context) {
 		}
 		return
 	}
-	if option.Key == "TelegramNotifyBotToken" {
-		go func() {
-			if err := service.ConfigureTelegramWebhook(); err != nil {
-				common.SysError(common.LogText("failed to configure telegram webhook: %s", err.Error()))
-			}
-		}()
-	}
 	// 出于安全考虑只记录被修改的配置项名称，不记录配置值（可能含密钥等敏感信息）。
 	recordManageAudit(c, "option.update", map[string]any{
 		"key": option.Key,

@@ -99,3 +99,8 @@ channel.upstream_update_failed_channels: "Failed channel IDs (showing {{.Shown}}
 channel.upstream_update_more_omitted: " ({{.Count}} more omitted)"
 
 channel.notify_scheduled_subject: "Channel \"{{.Name}}\" (#{{.Id}}) plugin notification"
+
+# Upstream group rate change notices
+upstream_rate.change_notify_subject: "Upstream group rate changed: {{.Channel}}"
+upstream_rate.change_notify_content: "Channel: {{.Channel}} (#{{.ChannelId}})\nUpstream site: {{.Site}}\nGroup: {{.Group}} ({{.GroupId}})\nRate: {{.Old}} → {{.New}} ({{.Delta}})\nEstimated daily impact (channel level): {{.Impact}}"
+upstream_rate.change_cannot_estimate: "cannot estimate"

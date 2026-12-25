@@ -122,3 +122,10 @@ const (
 	MsgChannelUpstreamUpdateFailedChannels  = "channel.upstream_update_failed_channels"
 	MsgChannelUpstreamUpdateMoreOmitted     = "channel.upstream_update_more_omitted"
 )
+
+// Upstream group rate change notices, in the recipient's saved language
+const (
+	MsgUpstreamRateChangeSubject        = "upstream_rate.change_notify_subject"
+	MsgUpstreamRateChangeContent        = "upstream_rate.change_notify_content"
+	MsgUpstreamRateChangeCannotEstimate = "upstream_rate.change_cannot_estimate"
+)

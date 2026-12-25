@@ -16,8 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { BellRing, Link2, Loader2, Mail, Send, Unlink } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  BellRing,
+  CircleCheck,
+  Loader2,
+  Mail,
+  Send,
+} from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -27,14 +33,12 @@ import { Card, CardContent } from '@/components/ui/card'
 import { IconBadge } from '@/components/ui/icon-badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { PasswordInput } from '@/components/password-input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import {
-  createTelegramNotifyBindLink,
-  getTelegramNotifyBindStatus,
-  sendTelegramTestNotify,
-  unbindTelegramNotify,
+  sendUserTestNotify,
   updateUserSettings,
 } from '@/features/profile/api'
 import { parseUserSettings } from '@/features/profile/lib/format'
@@ -45,10 +49,14 @@ import {
   quotaUnitsToDollars,
 } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
+import { getServerErrorStatus } from '@/lib/server-error-message'
 
 import type { UserWalletData } from '../types'
 
 type AlertMethod = 'telegram' | 'email'
+
+/** The server allows one test message per minute; the button waits as long. */
+const TEST_NOTIFY_COOLDOWN_SECONDS = 60
 
 interface WalletAlertCardProps {
   user: UserWalletData | null
@@ -70,28 +78,19 @@ export function WalletAlertCard(props: WalletAlertCardProps) {
   const [method, setMethod] = useState<AlertMethod>('email')
   const [thresholdInput, setThresholdInput] = useState('')
   const [notificationEmail, setNotificationEmail] = useState('')
+  const [telegramChatId, setTelegramChatId] = useState('')
+  const [telegramBotToken, setTelegramBotToken] = useState('')
   const [saving, setSaving] = useState(false)
-  const [binding, setBinding] = useState(false)
-  const [unbinding, setUnbinding] = useState(false)
   const [testing, setTesting] = useState(false)
-  const pollTimerRef = useRef<number | null>(null)
-  const pollInFlightRef = useRef(false)
-  const mountedRef = useRef(true)
+  const [testCooldown, setTestCooldown] = useState(0)
+  const cooldownTimerRef = useRef<number | null>(null)
 
-  const stopPolling = () => {
-    if (pollTimerRef.current !== null) {
-      window.clearInterval(pollTimerRef.current)
-      pollTimerRef.current = null
+  const stopCooldown = () => {
+    if (cooldownTimerRef.current !== null) {
+      window.clearInterval(cooldownTimerRef.current)
+      cooldownTimerRef.current = null
     }
   }
-
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-      stopPolling()
-    }
-  }, [])
 
   useEffect(() => {
     setEnabled(userSetting.quota_warning_enabled ?? true)
@@ -102,7 +101,19 @@ export function WalletAlertCard(props: WalletAlertCardProps) {
         : ''
     )
     setNotificationEmail(userSetting.notification_email ?? '')
+    setTelegramChatId(userSetting.telegram_chat_id ?? '')
+    setTelegramBotToken(userSetting.telegram_bot_token ?? '')
   }, [userSetting])
+
+  useEffect(() => {
+    if (testCooldown === 0) {
+      stopCooldown()
+    }
+  }, [testCooldown])
+
+  useEffect(() => {
+    return () => stopCooldown()
+  }, [])
 
   if (props.loading) {
     return (
@@ -122,10 +133,8 @@ export function WalletAlertCard(props: WalletAlertCardProps) {
   }
 
   const tokensOnly = getCurrencyDisplay().meta.kind === 'tokens'
-  const hasOwnBotToken = Boolean(userSetting.telegram_bot_token?.trim())
+  const hasOwnBotToken = Boolean(telegramBotToken.trim())
   const telegramAvailable = props.telegramNotifyEnabled || hasOwnBotToken
-  const telegramBound = Boolean(userSetting.telegram_chat_id?.trim())
-  const telegramUsername = userSetting.telegram_username?.trim() ?? ''
   const botHandle = props.telegramNotifyBotName.trim().replace(/^@/, '')
   let botHint = t('Telegram bot is not configured by the administrator')
   if (telegramAvailable) {
@@ -136,82 +145,66 @@ export function WalletAlertCard(props: WalletAlertCardProps) {
       : t('Messages are sent via the site Telegram bot')
   }
 
-  const handleBind = async () => {
-    if (binding) return
-    setBinding(true)
-    try {
-      const response = await createTelegramNotifyBindLink()
-      const bindUrl = response.data?.bind_url
-      if (!response.success || !bindUrl) {
-        handleServerError(response, t('Failed to start Telegram binding'))
-        setBinding(false)
-        return
-      }
-      window.open(bindUrl, '_blank', 'noopener,noreferrer')
-      const deadline =
-        Date.now() + (response.data?.expires_in ?? 600) * 1000
-      stopPolling()
-      pollTimerRef.current = window.setInterval(async () => {
-        if (pollInFlightRef.current) return
-        if (Date.now() > deadline) {
-          stopPolling()
-          if (mountedRef.current) {
-            setBinding(false)
-            toast.error(t('Telegram binding timed out, please try again'))
-          }
-          return
-        }
-        pollInFlightRef.current = true
-        try {
-          const status = await getTelegramNotifyBindStatus()
-          if (status.success && status.data?.bound) {
-            stopPolling()
-            if (mountedRef.current) {
-              setBinding(false)
-              toast.success(t('Telegram account bound successfully'))
-            }
-            await props.onSaved()
-          }
-        } catch {
-          // 轮询失败时忽略，下一次继续
-        } finally {
-          pollInFlightRef.current = false
-        }
-      }, 2500)
-    } catch (error) {
-      handleServerError(error, t('Failed to start Telegram binding'))
-      setBinding(false)
-    }
+  // The saved settings decide where a test message goes, so the echo below
+  // shows the address that is really bound, not what is typed but not saved.
+  const savedEmail = userSetting.notification_email?.trim() ?? ''
+  const accountEmail = props.user?.email?.trim() ?? ''
+  const effectiveEmail = savedEmail || accountEmail
+  let emailStatus: ReactNode = (
+    <p className='text-muted-foreground text-xs'>
+      {t('No notification email is bound yet')}
+    </p>
+  )
+  if (savedEmail) {
+    emailStatus = (
+      <p className='flex items-center gap-1.5 text-sm font-medium text-emerald-600 dark:text-emerald-400'>
+        <CircleCheck className='h-4 w-4' />
+        <span>
+          {t('Notification email bound successfully: {{email}}', {
+            email: savedEmail,
+          })}
+        </span>
+      </p>
+    )
+  } else if (accountEmail) {
+    emailStatus = (
+      <p className='text-muted-foreground flex items-center gap-1.5 text-xs'>
+        <CircleCheck className='h-4 w-4 text-emerald-600' />
+        <span>
+          {t('Notifications will be sent to your account email: {{email}}', {
+            email: accountEmail,
+          })}
+        </span>
+      </p>
+    )
   }
 
-  const handleUnbind = async () => {
-    try {
-      setUnbinding(true)
-      const response = await unbindTelegramNotify()
-      if (response.success) {
-        stopPolling()
-        toast.success(t('Telegram account unbound'))
-        await props.onSaved()
-      } else {
-        handleServerError(response, t('Failed to unbind Telegram account'))
-      }
-    } catch (error) {
-      handleServerError(error, t('Failed to unbind Telegram account'))
-    } finally {
-      setUnbinding(false)
-    }
+  const startTestCooldown = () => {
+    stopCooldown()
+    setTestCooldown(TEST_NOTIFY_COOLDOWN_SECONDS)
+    cooldownTimerRef.current = window.setInterval(() => {
+      setTestCooldown((remaining) => Math.max(remaining - 1, 0))
+    }, 1000)
   }
 
-  const handleTestNotify = async () => {
+  const handleTestNotify = async (notifyMethod: AlertMethod) => {
+    if (testing || testCooldown > 0) return
+    setTesting(true)
+    startTestCooldown()
     try {
-      setTesting(true)
-      const response = await sendTelegramTestNotify()
+      const response = await sendUserTestNotify(notifyMethod)
       if (response.success) {
         toast.success(t('Test notification sent'))
       } else {
         handleServerError(response, t('Failed to send test notification'))
       }
     } catch (error) {
+      if (getServerErrorStatus(error) === 429) {
+        toast.error(
+          t('You can only send a test notification once per minute')
+        )
+        return
+      }
       handleServerError(error, t('Failed to send test notification'))
     } finally {
       setTesting(false)
@@ -224,9 +217,11 @@ export function WalletAlertCard(props: WalletAlertCardProps) {
       toast.error(t('Reminder threshold cannot be negative'))
       return
     }
+    const chatId = telegramChatId.trim()
+    const botToken = telegramBotToken.trim()
     if (method === 'telegram') {
-      if (!telegramBound) {
-        toast.error(t('Please bind your Telegram account first'))
+      if (chatId === '') {
+        toast.error(t('Telegram chat ID cannot be empty'))
         return
       }
       if (!telegramAvailable) {
@@ -248,6 +243,8 @@ export function WalletAlertCard(props: WalletAlertCardProps) {
         quota_warning_threshold:
           thresholdValue === 0 ? 0 : parseQuotaFromDollars(thresholdValue),
         notification_email: method === 'email' ? email : '',
+        telegram_chat_id: method === 'telegram' ? chatId : '',
+        telegram_bot_token: method === 'telegram' ? botToken : '',
       })
       if (response.success) {
         toast.success(t('Settings updated successfully'))
@@ -261,6 +258,33 @@ export function WalletAlertCard(props: WalletAlertCardProps) {
       setSaving(false)
     }
   }
+
+  let testButtonLabel = t('Send Test Notification')
+  if (testing) {
+    testButtonLabel = t('Sending...')
+  } else if (testCooldown > 0) {
+    testButtonLabel = t('Send again in {{seconds}}s', { seconds: testCooldown })
+  }
+
+  const testButton = (
+    <Button
+      type='button'
+      variant='outline'
+      size='sm'
+      className='h-8'
+      onClick={() => handleTestNotify(method)}
+      disabled={
+        testing || testCooldown > 0 || (method === 'email' && !effectiveEmail)
+      }
+    >
+      {testing ? (
+        <Loader2 className='mr-1.5 h-3.5 w-3.5 animate-spin' />
+      ) : (
+        <Send className='mr-1.5 h-3.5 w-3.5' />
+      )}
+      {testButtonLabel}
+    </Button>
+  )
 
   return (
     <Card data-card-hover='false' className='bg-muted/20 py-0'>
@@ -349,78 +373,36 @@ export function WalletAlertCard(props: WalletAlertCardProps) {
 
             {method === 'telegram' ? (
               <div className='space-y-1.5'>
-                <Label>{t('Telegram')}</Label>
+                <Label htmlFor='walletAlertTelegramBotToken'>
+                  {t('Telegram Bot Token')}
+                </Label>
+                <PasswordInput
+                  id='walletAlertTelegramBotToken'
+                  autoComplete='new-password'
+                  value={telegramBotToken}
+                  onChange={(e) => setTelegramBotToken(e.target.value)}
+                  placeholder='123456789:AAH...'
+                />
+                <p className='text-muted-foreground text-xs'>
+                  {props.telegramNotifyEnabled
+                    ? t('Leave empty to use the site Telegram bot')
+                    : t('Create a bot with @BotFather and paste the bot token here')}
+                </p>
+                <Label htmlFor='walletAlertTelegramChatId' className='pt-1'>
+                  {t('Telegram Chat ID')}
+                </Label>
+                <Input
+                  id='walletAlertTelegramChatId'
+                  className='bg-background h-9'
+                  value={telegramChatId}
+                  onChange={(e) => setTelegramChatId(e.target.value)}
+                  placeholder='123456789'
+                />
+                <p className='text-muted-foreground text-xs'>
+                  {t('The chat ID that receives notifications, e.g. 123456789 or @channel_name')}
+                </p>
                 <p className='text-muted-foreground text-xs'>{botHint}</p>
-                {telegramBound ? (
-                  <div className='space-y-2'>
-                    <p className='text-sm font-medium'>
-                      {telegramUsername
-                        ? t('Bound Telegram account @{{username}}', {
-                            username: telegramUsername,
-                          })
-                        : t('Bound Telegram account')}
-                    </p>
-                    <div className='flex flex-wrap gap-2'>
-                      <Button
-                        type='button'
-                        variant='outline'
-                        size='sm'
-                        className='h-8'
-                        onClick={handleTestNotify}
-                        disabled={testing}
-                      >
-                        {testing ? (
-                          <Loader2 className='mr-1.5 h-3.5 w-3.5 animate-spin' />
-                        ) : (
-                          <Send className='mr-1.5 h-3.5 w-3.5' />
-                        )}
-                        {testing
-                          ? t('Sending...')
-                          : t('Send Test Notification')}
-                      </Button>
-                      <Button
-                        type='button'
-                        variant='outline'
-                        size='sm'
-                        className='h-8'
-                        onClick={handleUnbind}
-                        disabled={unbinding}
-                      >
-                        {unbinding ? (
-                          <Loader2 className='mr-1.5 h-3.5 w-3.5 animate-spin' />
-                        ) : (
-                          <Unlink className='mr-1.5 h-3.5 w-3.5' />
-                        )}
-                        {unbinding ? t('Unbinding...') : t('Unbind')}
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className='space-y-2'>
-                    <Button
-                      type='button'
-                      variant='outline'
-                      size='sm'
-                      className='h-8'
-                      onClick={handleBind}
-                      disabled={binding || !telegramAvailable}
-                    >
-                      {binding ? (
-                        <Loader2 className='mr-1.5 h-3.5 w-3.5 animate-spin' />
-                      ) : (
-                        <Link2 className='mr-1.5 h-3.5 w-3.5' />
-                      )}
-                      {binding
-                        ? t('Waiting for Telegram binding...')
-                        : t('Bind Telegram Account')}
-                    </Button>
-                    <p className='text-muted-foreground text-xs'>
-                      {t(
-                        'Click the button to open Telegram and press Start in the bot to finish binding'
-                      )}
-                    </p>
-                  </div>
-                )}
+                {testButton}
               </div>
             ) : (
               <div className='space-y-1.5'>
@@ -435,6 +417,8 @@ export function WalletAlertCard(props: WalletAlertCardProps) {
                   onChange={(event) => setNotificationEmail(event.target.value)}
                   placeholder={t('Leave empty to use account email')}
                 />
+                {emailStatus}
+                {testButton}
               </div>
             )}
           </div>

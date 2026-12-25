@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createInstance } from 'i18next'
 import { I18nextProvider, initReactI18next } from 'react-i18next'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import en from '@/i18n/locales/en.json'
@@ -53,13 +54,13 @@ beforeEach(async () => {
 
 afterEach(() => vi.restoreAllMocks())
 
-it('saves a Telegram wallet alert with the warning amount and bound account', async () => {
+it('saves a Telegram wallet alert with the warning amount and chat ID', async () => {
   const setting = JSON.stringify({
     notify_type: 'telegram',
     quota_warning_enabled: true,
     quota_warning_threshold: 500000,
+    telegram_bot_token: '123456:ABC-DEF',
     telegram_chat_id: '-1001',
-    telegram_username: 'alice_tg',
   })
   const onSaved = vi.fn()
   vi.spyOn(api, 'get').mockResolvedValue({
@@ -83,18 +84,19 @@ it('saves a Telegram wallet alert with the warning amount and bound account', as
   )
 
   expect(screen.getByLabelText(/Warning amount/)).toHaveValue(1)
-  expect(screen.queryByLabelText('Telegram Chat ID')).toBeNull()
-  expect(screen.getByText('Bound Telegram account @alice_tg')).toBeVisible()
+  expect(screen.getByLabelText('Telegram Chat ID')).toHaveValue('-1001')
   expect(
     screen.getByText('Messages are sent via the site Telegram bot @songsong_bot')
   ).toBeVisible()
   expect(
     screen.getByRole('button', { name: 'Send Test Notification' })
   ).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Unbind' })).toBeVisible()
 
   fireEvent.change(screen.getByLabelText(/Warning amount/), {
     target: { value: '2.5' },
+  })
+  fireEvent.change(screen.getByLabelText('Telegram Chat ID'), {
+    target: { value: '-2002' },
   })
   fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }))
 
@@ -104,28 +106,23 @@ it('saves a Telegram wallet alert with the warning amount and bound account', as
     notify_type: 'telegram',
     quota_warning_enabled: true,
     quota_warning_threshold: 1250000,
-    telegram_chat_id: '-1001',
+    telegram_bot_token: '123456:ABC-DEF',
+    telegram_chat_id: '-2002',
     notification_email: '',
   })
   await waitFor(() => expect(onSaved).toHaveBeenCalled())
 })
 
-it('shows the one-click bind button when Telegram is not bound yet', async () => {
+it('rejects saving a Telegram wallet alert without a chat ID', async () => {
   const setting = JSON.stringify({
     notify_type: 'telegram',
     quota_warning_enabled: true,
     quota_warning_threshold: 0,
   })
-  vi.spyOn(api, 'get').mockResolvedValue({
-    data: { success: true, data: { ...baseUser, setting } },
-  })
-  const post = vi.spyOn(api, 'post').mockResolvedValue({
-    data: {
-      success: true,
-      data: { bind_url: 'https://t.me/songsong_bot?start=abc', expires_in: 600 },
-    },
-  })
-  const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+  const toastError = vi
+    .spyOn(toast, 'error')
+    .mockImplementation(() => 'toast-id')
+  const put = vi.spyOn(api, 'put')
 
   render(
     <I18nextProvider i18n={i18n}>
@@ -140,21 +137,12 @@ it('shows the one-click bind button when Telegram is not bound yet', async () =>
     </I18nextProvider>
   )
 
-  expect(screen.queryByLabelText('Telegram Chat ID')).toBeNull()
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Bind Telegram Account' })
-  )
+  fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }))
 
   await waitFor(() =>
-    expect(post).toHaveBeenCalledWith('/api/user/telegram/bind')
+    expect(toastError).toHaveBeenCalledWith('Telegram chat ID cannot be empty')
   )
-  await waitFor(() =>
-    expect(open).toHaveBeenCalledWith(
-      'https://t.me/songsong_bot?start=abc',
-      '_blank',
-      'noopener,noreferrer'
-    )
-  )
+  expect(put).not.toHaveBeenCalled()
 })
 
 it('saves an email wallet alert with a custom notification email', async () => {
@@ -198,4 +186,155 @@ it('saves an email wallet alert with a custom notification email', async () => {
     notification_email: 'alerts@example.com',
     telegram_chat_id: '',
   })
+})
+
+it('echoes the bound notification email and sends one test message per minute', async () => {
+  const setting = JSON.stringify({
+    notify_type: 'email',
+    quota_warning_enabled: true,
+    quota_warning_threshold: 0,
+    notification_email: 'alerts@example.com',
+  })
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: true } })
+
+  render(
+    <I18nextProvider i18n={i18n}>
+      <WalletAlertCard
+        user={{ ...baseUser, setting }}
+        quotaRemindEnabled
+        quotaRemindThreshold={1000}
+        telegramNotifyEnabled={false}
+        telegramNotifyBotName=''
+        onSaved={vi.fn()}
+      />
+    </I18nextProvider>
+  )
+
+  expect(
+    screen.getByText(
+      'Notification email bound successfully: alerts@example.com'
+    )
+  ).toBeVisible()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Send Test Notification' }))
+
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith('/api/user/notify/test', {
+      notify_type: 'email',
+    })
+  )
+  const cooldownButton = await screen.findByRole('button', {
+    name: /Send again in \d+s/,
+  })
+  expect(cooldownButton).toBeDisabled()
+  fireEvent.click(cooldownButton)
+  expect(post).toHaveBeenCalledTimes(1)
+})
+
+it('sends one Telegram test message per minute after the chat ID is saved', async () => {
+  const setting = JSON.stringify({
+    notify_type: 'telegram',
+    quota_warning_enabled: true,
+    quota_warning_threshold: 0,
+    telegram_bot_token: '123456:ABC-DEF',
+    telegram_chat_id: '-1001',
+  })
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: true } })
+
+  render(
+    <I18nextProvider i18n={i18n}>
+      <WalletAlertCard
+        user={{ ...baseUser, setting }}
+        quotaRemindEnabled
+        quotaRemindThreshold={1000}
+        telegramNotifyEnabled
+        telegramNotifyBotName='songsong_bot'
+        onSaved={vi.fn()}
+      />
+    </I18nextProvider>
+  )
+
+  expect(screen.getByLabelText('Telegram Chat ID')).toHaveValue('-1001')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Send Test Notification' }))
+
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith('/api/user/notify/test', {
+      notify_type: 'telegram',
+    })
+  )
+  const cooldownButton = await screen.findByRole('button', {
+    name: /Send again in \d+s/,
+  })
+  expect(cooldownButton).toBeDisabled()
+  fireEvent.click(cooldownButton)
+  expect(post).toHaveBeenCalledTimes(1)
+})
+
+it('shows the account email when no notification email is saved', () => {
+  const setting = JSON.stringify({
+    notify_type: 'email',
+    quota_warning_enabled: true,
+    quota_warning_threshold: 0,
+  })
+
+  render(
+    <I18nextProvider i18n={i18n}>
+      <WalletAlertCard
+        user={{ ...baseUser, email: 'me@example.com', setting }}
+        quotaRemindEnabled
+        quotaRemindThreshold={1000}
+        telegramNotifyEnabled={false}
+        telegramNotifyBotName=''
+        onSaved={vi.fn()}
+      />
+    </I18nextProvider>
+  )
+
+  expect(
+    screen.getByText(
+      'Notifications will be sent to your account email: me@example.com'
+    )
+  ).toBeVisible()
+  expect(
+    screen.getByRole('button', { name: 'Send Test Notification' })
+  ).toBeEnabled()
+})
+
+it('reports the one-per-minute limit when the server rejects a test message', async () => {
+  const setting = JSON.stringify({
+    notify_type: 'email',
+    quota_warning_enabled: true,
+    quota_warning_threshold: 0,
+    notification_email: 'alerts@example.com',
+  })
+  vi.spyOn(api, 'post').mockRejectedValue({ response: { status: 429 } })
+  const toastError = vi
+    .spyOn(toast, 'error')
+    .mockImplementation(() => 'toast-id')
+
+  render(
+    <I18nextProvider i18n={i18n}>
+      <WalletAlertCard
+        user={{ ...baseUser, setting }}
+        quotaRemindEnabled
+        quotaRemindThreshold={1000}
+        telegramNotifyEnabled={false}
+        telegramNotifyBotName=''
+        onSaved={vi.fn()}
+      />
+    </I18nextProvider>
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: 'Send Test Notification' }))
+
+  await waitFor(() =>
+    expect(toastError).toHaveBeenCalledWith(
+      'You can only send a test notification once per minute'
+    )
+  )
 })

@@ -31,6 +31,7 @@ import type {
   CheckinResponse,
   AccountSecurityResult,
   EmailBindingFlow,
+  NotifyType,
 } from './types'
 
 // ============================================================================
@@ -229,40 +230,19 @@ export async function startTelegramBind(): Promise<
 }
 
 // ============================================================================
-// Telegram Notification Binding APIs
+// Telegram Notification APIs
 // ============================================================================
 
-export interface TelegramNotifyBindLink {
-  bind_url: string
-  expires_in: number
-}
-
-export interface TelegramNotifyBindStatus {
-  bound: boolean
-  username: string
-}
-
-export async function createTelegramNotifyBindLink(): Promise<
-  ApiResponse<TelegramNotifyBindLink>
-> {
-  const res = await api.post('/api/user/telegram/bind')
-  return res.data
-}
-
-export async function getTelegramNotifyBindStatus(): Promise<
-  ApiResponse<TelegramNotifyBindStatus>
-> {
-  const res = await api.get('/api/user/telegram/bind/status')
-  return res.data
-}
-
-export async function unbindTelegramNotify(): Promise<ApiResponse> {
-  const res = await api.post('/api/user/telegram/unbind')
-  return res.data
-}
-
-export async function sendTelegramTestNotify(): Promise<ApiResponse> {
-  const res = await api.post('/api/user/telegram/test')
+/**
+ * Send a test notification through the notification method the user saved.
+ * The server allows one test per minute per user.
+ */
+export async function sendUserTestNotify(
+  notifyType: NotifyType
+): Promise<ApiResponse> {
+  const res = await api.post('/api/user/notify/test', {
+    notify_type: notifyType,
+  })
   return res.data
 }
 

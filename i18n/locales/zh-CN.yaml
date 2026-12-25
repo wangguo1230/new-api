@@ -100,3 +100,8 @@ channel.upstream_update_failed_channels: "失败渠道 ID（展示 {{.Shown}}/{{
 channel.upstream_update_more_omitted: "（其余 {{.Count}} 个已省略）"
 
 channel.notify_scheduled_subject: "渠道“{{.Name}}” (#{{.Id}}) 插件通知"
+
+# 上游分组倍率变动通知
+upstream_rate.change_notify_subject: "上游分组倍率变动：{{.Channel}}"
+upstream_rate.change_notify_content: "渠道：{{.Channel}}（#{{.ChannelId}}）\n上游站点：{{.Site}}\n分组：{{.Group}}（{{.GroupId}}）\n倍率：{{.Old}} → {{.New}}（{{.Delta}}）\n预计每天影响（按渠道估算）：{{.Impact}}"
+upstream_rate.change_cannot_estimate: "无法估算"

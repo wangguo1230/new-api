@@ -37,6 +37,7 @@ import {
   Settings,
   ShieldCheck,
   Ticket,
+  TrendingUp,
   User,
   Users,
   Wallet,
@@ -156,6 +157,12 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Channel reconciliation'),
             url: '/dashboard/reconciliation',
             icon: Scale,
+            requiredRole: ROLE.ADMIN,
+          },
+          {
+            title: t('Upstream group rate monitor'),
+            url: '/dashboard/rate-monitor',
+            icon: TrendingUp,
             requiredRole: ROLE.ADMIN,
           },
           {
